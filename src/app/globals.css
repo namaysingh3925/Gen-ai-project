@@ -1,67 +1,602 @@
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
 
+/* ---------------------------------------------------------------------------
+   RepoScribe design tokens
+   carbon/panel/raised  surfaces, darkest to lightest
+   rule                 hairlines between everything
+   paper/graphite       text, primary and secondary
+   highlighter          the one accent: the marker you use to mark up a document
+   added/removed        diff colours, used only where something got better or failed
+   --------------------------------------------------------------------------- */
 :root {
-  --bg: #f7f7fb;
-  --surface: #ffffff;
-  --border: #e4e4ee;
-  --muted: #6b6b80;
-  --text: #15151f;
-  --accent: #5b5bf0;
-  --accent-soft: #ececff;
-}
+  color-scheme: dark;
+  --carbon: #09090b;
+  --panel: #111113;
+  --raised: #19191c;
+  --rule: #26262b;
+  --rule-strong: #3a3a41;
+  --paper: #edece8;
+  --paper-dim: #c4c3be;
+  --graphite: #8d8d94;
+  --faint: #5c5c63;
+  --highlighter: #ffe04b;
+  --highlighter-hover: #fff07a;
+  --added: #3ddc84;
+  --removed: #ff5f57;
+  --tok-pink: #ff7ab6;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0d0d14;
-    --surface: #15151f;
-    --border: #272736;
-    --muted: #9a9ab0;
-    --text: #ececf4;
-    --accent: #8b8bff;
-    --accent-soft: #1d1d33;
-  }
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --hatch: repeating-linear-gradient(-45deg, var(--rule) 0 1px, transparent 1px 7px);
 }
 
 @theme inline {
-  --color-bg: var(--bg);
-  --color-surface: var(--surface);
-  --color-line: var(--border);
-  --color-muted: var(--muted);
-  --color-ink: var(--text);
-  --color-accent: var(--accent);
-  --color-accent-soft: var(--accent-soft);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --color-carbon: var(--carbon);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-paper: var(--paper);
+  --color-paper-dim: var(--paper-dim);
+  --color-graphite: var(--graphite);
+  --color-faint: var(--faint);
+  --color-highlighter: var(--highlighter);
+  --color-added: var(--added);
+  --color-removed: var(--removed);
+  --font-sans: var(--font-mona), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-hubot), var(--font-mona), ui-sans-serif, sans-serif;
+  --font-mono: var(--font-martian), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-html,
-body {
-  background: var(--bg);
-  color: var(--text);
+html {
+  background: var(--carbon);
 }
 
 body {
+  overflow-x: clip; /* the hero globe is full-bleed (100vw) */
+  background: var(--carbon);
+  color: var(--paper);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-/* Rendered markdown tweaks (on top of @tailwindcss/typography) */
+::selection {
+  background: var(--highlighter);
+  color: var(--carbon);
+}
+
+:focus-visible {
+  outline: 2px solid var(--highlighter);
+  outline-offset: 2px;
+}
+
+@layer components {
+  /* ---------- layout ---------- */
+  .shell {
+    width: 100%;
+    max-width: 72rem;
+    margin-inline: auto;
+    padding-inline: 1.25rem;
+  }
+  .column {
+    width: 100%;
+    max-width: 47rem;
+    margin-inline: auto;
+  }
+  @media (min-width: 640px) {
+    .shell {
+      padding-inline: 2rem;
+    }
+  }
+
+  /* ---------- type ---------- */
+  .label {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1.5;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--graphite);
+  }
+  .display {
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-variation-settings: "wdth" 108;
+    letter-spacing: -0.045em;
+    line-height: 0.92;
+    color: var(--paper);
+    text-wrap: balance;
+  }
+  .heading {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-variation-settings: "wdth" 104;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    color: var(--paper);
+  }
+  .lede {
+    font-size: 1.0625rem;
+    line-height: 1.6;
+    color: var(--graphite);
+    text-wrap: pretty;
+  }
+
+  /* ---------- controls ---------- */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    padding: 0.6rem 0.9rem;
+    border: 1px solid var(--rule-strong);
+    color: var(--paper);
+    background: transparent;
+    transition:
+      border-color 0.15s,
+      background-color 0.15s,
+      color 0.15s;
+  }
+  .btn:hover:not(:disabled) {
+    border-color: var(--paper);
+  }
+  .btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--highlighter);
+    border-color: var(--highlighter);
+    color: var(--carbon);
+    font-weight: 600;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--highlighter-hover);
+    border-color: var(--highlighter-hover);
+  }
+  .btn-ghost {
+    border-color: transparent;
+    color: var(--graphite);
+    padding-inline: 0.6rem;
+  }
+  .btn-ghost:hover:not(:disabled) {
+    border-color: transparent;
+    color: var(--paper);
+  }
+
+  /* The one big call to action, Motion-style: full width, yellow, arrow that moves. */
+  .cta {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.15rem 1.35rem;
+    background-color: var(--highlighter);
+    color: var(--carbon);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    transition: background-color 0.15s;
+  }
+  .cta:hover:not(:disabled) {
+    background-color: var(--highlighter-hover);
+  }
+  .cta:disabled:not([data-busy="true"]) {
+    background-color: var(--raised);
+    color: var(--faint);
+    cursor: not-allowed;
+  }
+  .cta .cta-arrow {
+    transition: transform 0.3s var(--ease-out);
+  }
+  .cta:hover:not(:disabled) .cta-arrow {
+    transform: translateX(5px);
+  }
+  .cta[data-busy="true"] {
+    cursor: progress;
+    background-image: repeating-linear-gradient(-45deg, rgb(0 0 0 / 0.13) 0 8px, transparent 8px 16px);
+    background-size: 22.627px 22.627px;
+    animation: hatch-slide 0.9s linear infinite;
+  }
+
+  .field {
+    width: 100%;
+    min-width: 0;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: 0;
+    color: var(--paper);
+    padding: 0.75rem 0.9rem;
+    font-size: 0.875rem;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .field::placeholder {
+    color: var(--faint);
+  }
+  .field:hover {
+    border-color: var(--rule-strong);
+  }
+  .field:focus,
+  .field:focus-visible {
+    border-color: var(--highlighter);
+    outline: none;
+  }
+  .field-mono {
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    font-variation-settings: "wdth" 92;
+  }
+
+  /* ---------- surfaces ---------- */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--rule);
+  }
+  .hatch {
+    background-image: var(--hatch);
+  }
+  .hatch-band {
+    height: 2.75rem;
+    background-image: var(--hatch);
+    border-block: 1px solid var(--rule);
+  }
+
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: var(--font-mono);
+    font-size: 0.625rem;
+    line-height: 1;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--rule-strong);
+    color: var(--paper-dim);
+    white-space: nowrap;
+  }
+  .tag-accent {
+    background: var(--highlighter);
+    border-color: var(--highlighter);
+    color: var(--carbon);
+  }
+  .dot {
+    display: inline-block;
+    width: 0.45rem;
+    height: 0.45rem;
+    flex-shrink: 0;
+    background: var(--graphite);
+  }
+
+  /* Grid of cells separated by 1px hairlines (the gap shows the rule colour). */
+  .cell-grid {
+    display: grid;
+    gap: 1px;
+    background: var(--rule);
+    border: 1px solid var(--rule);
+    grid-template-columns: 1fr;
+  }
+  @media (min-width: 640px) {
+    .cell-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 900px) {
+    .cell-grid-3 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  .cell {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.95rem 1rem;
+    text-align: left;
+    background: var(--carbon);
+    transition: background-color 0.15s;
+  }
+  .cell:hover,
+  .cell[aria-checked="true"] {
+    background: var(--panel);
+  }
+  .cell-filler {
+    display: none;
+    background-color: var(--carbon);
+    background-image: var(--hatch);
+  }
+  @media (min-width: 640px) {
+    .cell-filler {
+      display: block;
+    }
+  }
+  .check {
+    display: grid;
+    place-items: center;
+    width: 0.85rem;
+    height: 0.85rem;
+    flex-shrink: 0;
+    margin-top: 0.2rem;
+    border: 1px solid var(--rule-strong);
+    color: var(--carbon);
+    transition:
+      background-color 0.15s,
+      border-color 0.15s;
+  }
+  .check svg {
+    opacity: 0;
+    transform: scale(0.6);
+    transition:
+      opacity 0.15s,
+      transform 0.2s var(--ease-out);
+  }
+  [aria-checked="true"] > .check,
+  label:has(input:checked) > .check {
+    background: var(--highlighter);
+    border-color: var(--highlighter);
+  }
+  [aria-checked="true"] > .check svg,
+  label:has(input:checked) > .check svg {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* Segmented control built on real radio inputs. */
+  .segmented {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--rule);
+    border: 1px solid var(--rule);
+  }
+  @media (min-width: 640px) {
+    .segmented {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  .segmented label {
+    position: relative;
+    display: block;
+    cursor: pointer;
+    padding: 0.7rem 0.5rem;
+    text-align: center;
+    background: var(--carbon);
+    font-family: var(--font-mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--graphite);
+    transition:
+      color 0.15s,
+      background-color 0.15s;
+  }
+  .segmented label:hover {
+    color: var(--paper);
+  }
+  .segmented label:has(input:checked) {
+    background: var(--paper);
+    color: var(--carbon);
+  }
+  .segmented label:has(input:focus-visible) {
+    outline: 2px solid var(--highlighter);
+    outline-offset: -2px;
+  }
+
+  /* Checkbox chips (webhook events, sync document types). */
+  .chip-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    padding: 0.45rem 0.65rem;
+    border: 1px solid var(--rule);
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    color: var(--paper-dim);
+    transition: border-color 0.15s;
+  }
+  .chip-check:hover {
+    border-color: var(--rule-strong);
+  }
+  .chip-check:has(input:checked) {
+    border-color: var(--graphite);
+    color: var(--paper);
+  }
+  .chip-check:has(input:focus-visible) {
+    outline: 2px solid var(--highlighter);
+    outline-offset: 2px;
+  }
+  .chip-check > .check {
+    margin-top: 0;
+  }
+
+  /* Progress meter with moving hatch, matching the busy CTA. */
+  .meter {
+    height: 0.5rem;
+    overflow: hidden;
+    background: var(--raised);
+  }
+  .meter > span {
+    display: block;
+    height: 100%;
+    background-color: var(--highlighter);
+    background-image: repeating-linear-gradient(-45deg, rgb(0 0 0 / 0.22) 0 4px, transparent 4px 8px);
+    background-size: 11.314px 11.314px;
+    animation: hatch-slide-sm 0.6s linear infinite;
+    transition: width 0.6s var(--ease-out);
+  }
+
+  /* Messages */
+  .alert,
+  .notice {
+    padding: 0.9rem 1rem;
+    font-size: 0.875rem;
+    line-height: 1.55;
+    border: 1px solid var(--rule);
+    border-left-width: 3px;
+  }
+  .alert {
+    border-left-color: var(--removed);
+    background: rgb(255 95 87 / 0.06);
+  }
+  .notice {
+    border-left-color: var(--highlighter);
+    background: rgb(255 224 75 / 0.05);
+  }
+
+  /* Code panels, Motion-style: dark block, framework/lang bar underneath. */
+  .code-panel {
+    background: var(--panel);
+    border: 1px solid var(--rule);
+  }
+  .code-panel pre {
+    overflow-x: auto;
+    padding: 1.15rem 1.25rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1.8;
+    font-variation-settings: "wdth" 87.5;
+    color: var(--paper);
+  }
+  .code-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.4rem 0.5rem 0.4rem 1.25rem;
+    border-top: 1px solid var(--rule);
+  }
+  .tok-c {
+    color: var(--faint);
+  }
+  .tok-k {
+    color: var(--tok-pink);
+  }
+  .tok-s {
+    color: var(--added);
+  }
+  .tok-n {
+    color: var(--highlighter);
+  }
+
+  /* The globe fades and settles in, the way motion.dev's does on load. */
+  .globe-stage {
+    animation: globe-in 1.8s var(--ease-out) both;
+  }
+
+  /* Page-load and result reveal */
+  .reveal {
+    animation: rise 0.8s var(--ease-out) both;
+    animation-delay: calc(var(--i, 0) * 90ms);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes globe-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes hatch-slide {
+  to {
+    background-position: 22.627px 0;
+  }
+}
+@keyframes hatch-slide-sm {
+  to {
+    background-position: 11.314px 0;
+  }
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Rendered markdown (unlayered so it wins over the typography plugin)
+   --------------------------------------------------------------------------- */
+.markdown {
+  --tw-prose-body: var(--paper-dim);
+  --tw-prose-headings: var(--paper);
+  --tw-prose-lead: var(--graphite);
+  --tw-prose-links: var(--highlighter);
+  --tw-prose-bold: var(--paper);
+  --tw-prose-counters: var(--graphite);
+  --tw-prose-bullets: var(--faint);
+  --tw-prose-hr: var(--rule);
+  --tw-prose-quotes: var(--paper);
+  --tw-prose-quote-borders: var(--highlighter);
+  --tw-prose-captions: var(--graphite);
+  --tw-prose-kbd: var(--paper);
+  --tw-prose-code: var(--paper);
+  --tw-prose-pre-code: var(--paper);
+  --tw-prose-pre-bg: var(--carbon);
+  --tw-prose-th-borders: var(--rule-strong);
+  --tw-prose-td-borders: var(--rule);
+}
+.markdown :is(h1, h2, h3, h4) {
+  font-family: var(--font-display);
+  font-variation-settings: "wdth" 104;
+  letter-spacing: -0.025em;
+}
+.markdown h1 {
+  font-weight: 800;
+}
+.markdown h2 {
+  padding-bottom: 0.4em;
+  border-bottom: 1px solid var(--rule);
+}
 .markdown pre {
-  border: 1px solid var(--border);
-  border-radius: 0.6rem;
-  background: color-mix(in srgb, var(--surface) 70%, var(--bg));
-  color: var(--text);
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-variation-settings: "wdth" 87.5;
+  font-size: 0.78em;
+  line-height: 1.75;
 }
 .markdown code::before,
 .markdown code::after {
   content: none;
 }
 .markdown :not(pre) > code {
-  background: var(--accent-soft);
-  padding: 0.12rem 0.35rem;
-  border-radius: 0.3rem;
-  font-size: 0.875em;
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  padding: 0.1rem 0.35rem;
+  font-family: var(--font-mono);
+  font-variation-settings: "wdth" 87.5;
+  font-size: 0.82em;
+  font-weight: 500;
+}
+.markdown a {
+  text-decoration-color: rgb(255 224 75 / 0.4);
+  text-underline-offset: 3px;
+}
+.markdown a:hover {
+  text-decoration-color: var(--highlighter);
 }
 .markdown table {
   display: block;
@@ -73,7 +608,23 @@ body {
   vertical-align: middle;
 }
 
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+/* Swagger UI ships a light theme only; invert it into the dark page. */
+.swagger-dark {
+  filter: invert(0.9) hue-rotate(180deg);
+}
+.swagger-dark .swagger-ui .info {
+  margin: 1.5rem 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .globe-stage,
+  .reveal,
+  .cta[data-busy="true"],
+  .meter > span {
+    animation: none;
+  }
+  .cta .cta-arrow,
+  .meter > span {
+    transition: none;
+  }
 }

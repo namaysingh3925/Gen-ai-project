@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { api, describeError, getStoredKey, issueKey, setStoredKey } from "@/lib/client";
 import { DOC_TYPES, WEBHOOK_EVENTS } from "@/lib/types";
+import { Code, CopyButton } from "./Code";
 
 interface KeyInfo {
   id: string;
@@ -42,51 +44,46 @@ interface SyncItem {
   lastTriggeredAt: string | null;
 }
 
-const input = "w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent";
-const btn = "rounded-lg border border-line px-3 py-1.5 text-sm hover:border-accent hover:text-accent disabled:opacity-50";
-const btnPrimary = "rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50";
-
-function Section({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
+function Section({ eyebrow, title, subtitle, children }: { eyebrow: string; title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <section className="space-y-4 rounded-xl border border-line bg-surface p-5">
+    <section className="grid gap-8 border-t border-rule py-14 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12">
       <div>
-        <h2 className="text-lg font-semibold">{title}</h2>
-        {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
+        <p className="label">{eyebrow}</p>
+        <h2 className="heading mt-3 text-[1.65rem]">{title}</h2>
+        {subtitle && <p className="mt-3 text-sm leading-relaxed text-graphite">{subtitle}</p>}
       </div>
-      {children}
+      <div className="min-w-0 space-y-6">{children}</div>
     </section>
   );
 }
 
-function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
-  const [done, setDone] = useState(false);
+function ErrorLine({ children }: { children: ReactNode }) {
   return (
-    <button
-      type="button"
-      className={btn}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-          setDone(true);
-          setTimeout(() => setDone(false), 1400);
-        } catch {
-          /* clipboard blocked */
-        }
-      }}
-    >
-      {done ? "Copied!" : label}
-    </button>
+    <p role="alert" className="alert">
+      <span className="label mr-3 text-removed">Error</span>
+      {children}
+    </p>
+  );
+}
+
+function Check() {
+  return (
+    <span className="check" aria-hidden>
+      <svg width="9" height="9" viewBox="0 0 10 10">
+        <path d="M1.5 5.2 4 7.6 8.6 2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      </svg>
+    </span>
   );
 }
 
 function SecretBox({ title, items }: { title: string; items: { label: string; value: string }[] }) {
   return (
-    <div role="status" className="space-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
-      <p className="font-medium text-amber-800 dark:text-amber-200">{title} - shown only once, copy it now.</p>
+    <div role="status" className="notice space-y-3">
+      <p className="label text-highlighter">{title}: shown once, copy it now</p>
       {items.map((i) => (
-        <div key={i.label} className="flex flex-wrap items-center gap-2">
-          <span className="w-24 shrink-0 text-xs text-muted">{i.label}</span>
-          <code className="min-w-0 flex-1 break-all rounded bg-bg px-2 py-1 text-xs">{i.value}</code>
+        <div key={i.label} className="flex flex-wrap items-center gap-3">
+          <span className="label w-24 shrink-0">{i.label}</span>
+          <code className="min-w-0 flex-1 break-all border border-rule bg-carbon px-2.5 py-2 font-mono text-xs text-paper">{i.value}</code>
           <CopyButton text={i.value} />
         </div>
       ))}
@@ -155,63 +152,68 @@ function KeySection({ origin }: { origin: string }) {
   const limit = info?.limits.generationsPerDay ?? 1;
 
   return (
-    <Section title="Your API key" subtitle="This browser created its own key automatically. Use the same key from scripts and other apps.">
-      {error && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-300">
-          {error}
-        </p>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <code className="min-w-0 flex-1 break-all rounded-lg border border-line bg-bg px-3 py-2 text-xs">{shown}</code>
+    <Section eyebrow="Authentication" title="Your API key" subtitle="This browser created its own key automatically. Use the same key from scripts and other apps.">
+      {error && <ErrorLine>{error}</ErrorLine>}
+      <div className="flex flex-wrap items-stretch gap-2">
+        <code className="field field-mono flex min-w-0 flex-1 items-center break-all">{shown}</code>
         {key && (
           <>
-            <button className={btn} onClick={() => setReveal(!reveal)}>
+            <button className="btn" onClick={() => setReveal(!reveal)}>
               {reveal ? "Hide" : "Reveal"}
             </button>
             <CopyButton text={key} />
           </>
         )}
       </div>
+
       {info && (
-        <div className="grid gap-3 text-sm sm:grid-cols-3">
-          <div>
-            <div className="text-xs text-muted">Scopes</div>
-            <div className="mt-1 flex flex-wrap gap-1">
+        <div className="cell-grid sm:grid-cols-3">
+          <div className="bg-carbon p-4">
+            <div className="label mb-3">Scopes</div>
+            <div className="flex flex-wrap gap-1.5">
               {info.scopes.map((s) => (
-                <span key={s} className="rounded-full bg-accent-soft px-2 py-0.5 text-xs">
+                <span key={s} className="tag">
                   {s}
                 </span>
               ))}
             </div>
           </div>
-          <div>
-            <div className="text-xs text-muted">Rate limit</div>
-            <div className="mt-1">{info.limits.requestsPerMinute} requests / minute</div>
+          <div className="bg-carbon p-4">
+            <div className="label mb-2">Rate limit</div>
+            <div className="heading text-3xl tabular-nums">{info.limits.requestsPerMinute}</div>
+            <div className="label mt-1 text-faint">requests / minute</div>
           </div>
-          <div>
-            <div className="text-xs text-muted">Generations today</div>
-            <div className="mt-1">
-              {used} / {limit}
+          <div className="bg-carbon p-4">
+            <div className="label mb-2">Generations today</div>
+            <div className="heading text-3xl tabular-nums">
+              {used}
+              <span className="text-graphite"> / {limit}</span>
             </div>
-            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-accent-soft">
-              <div className="h-full bg-accent" style={{ width: `${Math.min(100, (used / limit) * 100)}%` }} />
+            <div className="mt-3 h-1 bg-raised">
+              <div className="h-full bg-highlighter" style={{ width: `${Math.min(100, (used / limit) * 100)}%` }} />
             </div>
           </div>
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
-        <button className={btn} onClick={rotate} disabled={busy}>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="btn" onClick={rotate} disabled={busy}>
           Rotate secret
         </button>
-        <button className={btn} onClick={revoke} disabled={busy}>
+        <button className="btn" onClick={revoke} disabled={busy}>
           Revoke &amp; create new
         </button>
-        <span className="self-center text-xs text-muted">Created {fmt(info?.createdAt ?? null)} - last used {fmt(info?.lastUsedAt ?? null)}</span>
+        <span className="label ml-1 text-faint">
+          Created {fmt(info?.createdAt ?? null)} &middot; last used {fmt(info?.lastUsedAt ?? null)}
+        </span>
       </div>
 
-      <div className="space-y-2">
-        <h3 className="text-sm font-medium">Quickstart</h3>
-        <pre className="overflow-x-auto rounded-lg border border-line bg-bg p-3 text-xs leading-relaxed">{`# 1. generate (sync; use "async": true to get a 202 and poll instead)
+      <div className="space-y-3 pt-2">
+        <h3 className="label">Quickstart</h3>
+        <Code
+          lang="sh"
+          label="curl"
+          code={`# 1. generate (sync; use "async": true to get a 202 and poll instead)
 curl -X POST ${origin}/api/v1/generate \\
   -H "Authorization: Bearer ${keyForDocs}" \\
   -H "Content-Type: application/json" \\
@@ -219,7 +221,8 @@ curl -X POST ${origin}/api/v1/generate \\
 
 # 2. export the result as Markdown
 curl -H "Authorization: Bearer ${keyForDocs}" \\
-  "${origin}/api/v1/docs/<id>?format=markdown&type=readme&download=1" -o README.md`}</pre>
+  "${origin}/api/v1/docs/<id>?format=markdown&type=readme&download=1" -o README.md`}
+        />
       </div>
     </Section>
   );
@@ -300,24 +303,21 @@ function WebhooksSection() {
   const toggleEvent = (ev: string) => setEvents((cur) => (cur.includes(ev) ? cur.filter((x) => x !== ev) : [...cur, ev]));
 
   return (
-    <Section title="Webhooks" subtitle="Get a signed JSON POST when a document set finishes. HTTPS endpoints only; private and localhost targets are blocked.">
-      {error && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-300">
-          {error}
-        </p>
-      )}
+    <Section eyebrow="Events" title="Webhooks" subtitle="Get a signed JSON POST when a document set finishes. HTTPS endpoints only; private and localhost targets are blocked.">
+      {error && <ErrorLine>{error}</ErrorLine>}
       <form onSubmit={create} className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row">
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/hooks/reposcribe" required className={input} aria-label="Webhook URL" />
-          <button className={btnPrimary} disabled={busy || !url.trim() || events.length === 0}>
+          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/hooks/reposcribe" required className="field field-mono" aria-label="Webhook URL" />
+          <button className="btn btn-primary" disabled={busy || !url.trim() || events.length === 0}>
             Add webhook
           </button>
         </div>
-        <div className="flex flex-wrap gap-3 text-sm">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Events to send">
           {WEBHOOK_EVENTS.map((ev) => (
-            <label key={ev} className="flex items-center gap-1.5">
-              <input type="checkbox" checked={events.includes(ev)} onChange={() => toggleEvent(ev)} />
-              <code className="text-xs">{ev}</code>
+            <label key={ev} className="chip-check">
+              <input type="checkbox" checked={events.includes(ev)} onChange={() => toggleEvent(ev)} className="sr-only" />
+              <Check />
+              {ev}
             </label>
           ))}
         </div>
@@ -325,81 +325,95 @@ function WebhooksSection() {
       {secret && <SecretBox title="Signing secret" items={[{ label: "Secret", value: secret }]} />}
 
       {hooks.length === 0 ? (
-        <p className="text-sm text-muted">No webhooks yet.</p>
+        <p className="border border-dashed border-rule-strong px-4 py-5 text-sm text-graphite">No webhooks yet. Add an HTTPS endpoint above to receive events.</p>
       ) : (
-        <ul className="divide-y divide-line rounded-lg border border-line">
+        <ul className="border-t border-rule">
           {hooks.map((h) => (
-            <li key={h.id} className="space-y-2 p-3 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <li key={h.id} className="space-y-3 border-b border-rule py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="truncate font-medium">{h.url}</div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
-                    <span className={`rounded-full px-2 py-0.5 ${h.active ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-red-500/15 text-red-700 dark:text-red-300"}`}>{h.active ? "active" : "disabled"}</span>
+                  <div className="truncate font-mono text-[0.8rem] text-paper">{h.url}</div>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="label flex items-center gap-1.5">
+                      <span className="dot" style={{ background: h.active ? "var(--added)" : "var(--removed)" }} />
+                      {h.active ? "Active" : "Disabled"}
+                    </span>
                     {h.events.map((ev) => (
-                      <code key={ev}>{ev}</code>
+                      <span key={ev} className="label text-faint">
+                        {ev}
+                      </span>
                     ))}
-                    {h.failureCount > 0 && <span>- {h.failureCount} consecutive failures</span>}
+                    {h.failureCount > 0 && <span className="label text-removed">{h.failureCount} failures in a row</span>}
                   </div>
                 </div>
-                <div className="flex gap-2">
-                  <button className={btn} onClick={() => test(h.id)}>
+                <div className="flex flex-wrap gap-2">
+                  <button className="btn" onClick={() => test(h.id)}>
                     Send test
                   </button>
-                  <button className={btn} onClick={() => toggleLog(h.id)}>
+                  <button className="btn" onClick={() => toggleLog(h.id)}>
                     {logs[h.id] ? "Hide log" : "Deliveries"}
                   </button>
-                  <button className={btn} onClick={() => remove(h.id)}>
+                  <button className="btn" onClick={() => remove(h.id)}>
                     Delete
                   </button>
                 </div>
               </div>
               {testResult[h.id] && (
-                <p className={`text-xs ${testResult[h.id].status === "success" ? "text-emerald-600 dark:text-emerald-300" : "text-red-600 dark:text-red-300"}`}>
+                <p className={`font-mono text-xs ${testResult[h.id].status === "success" ? "text-added" : "text-removed"}`}>
                   Test {testResult[h.id].status}: HTTP {testResult[h.id].responseStatus ?? "-"} after {testResult[h.id].attempts} attempt(s), {testResult[h.id].durationMs} ms
-                  {testResult[h.id].error ? ` - ${testResult[h.id].error}` : ""}
+                  {testResult[h.id].error ? `. ${testResult[h.id].error}` : ""}
                 </p>
               )}
               {logs[h.id] && (
-                <table className="w-full text-left text-xs">
-                  <thead className="text-muted">
-                    <tr>
-                      <th className="py-1 font-medium">When</th>
-                      <th className="font-medium">Event</th>
-                      <th className="font-medium">Result</th>
-                      <th className="font-medium">HTTP</th>
-                      <th className="font-medium">Tries</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {logs[h.id]!.length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="py-2 text-muted">
-                          No deliveries yet.
-                        </td>
+                <div className="overflow-x-auto border border-rule">
+                  <table className="w-full text-left font-mono text-xs">
+                    <thead className="bg-panel">
+                      <tr className="label">
+                        <th className="px-3 py-2 font-normal">When</th>
+                        <th className="px-3 font-normal">Event</th>
+                        <th className="px-3 font-normal">Result</th>
+                        <th className="px-3 font-normal">HTTP</th>
+                        <th className="px-3 font-normal">Tries</th>
                       </tr>
-                    )}
-                    {logs[h.id]!.map((d) => (
-                      <tr key={d.id} className="border-t border-line">
-                        <td className="py-1">{new Date(d.at).toLocaleTimeString()}</td>
-                        <td>
-                          <code>{d.event}</code>
-                        </td>
-                        <td className={d.status === "success" ? "text-emerald-600 dark:text-emerald-300" : "text-red-600 dark:text-red-300"}>{d.status}</td>
-                        <td>{d.responseStatus ?? "-"}</td>
-                        <td>{d.attempts}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {logs[h.id]!.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="px-3 py-3 text-graphite">
+                            No deliveries yet.
+                          </td>
+                        </tr>
+                      )}
+                      {logs[h.id]!.map((d) => (
+                        <tr key={d.id} className="border-t border-rule text-paper-dim">
+                          <td className="px-3 py-2">{new Date(d.at).toLocaleTimeString()}</td>
+                          <td className="px-3">{d.event}</td>
+                          <td className={`px-3 ${d.status === "success" ? "text-added" : "text-removed"}`}>{d.status}</td>
+                          <td className="px-3">{d.responseStatus ?? "-"}</td>
+                          <td className="px-3">{d.attempts}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </li>
           ))}
         </ul>
       )}
 
-      <details className="text-sm">
-        <summary className="cursor-pointer text-muted hover:text-ink">Verify signatures in your receiver (Node.js)</summary>
-        <pre className="mt-2 overflow-x-auto rounded-lg border border-line bg-bg p-3 text-xs leading-relaxed">{`import { createHmac, timingSafeEqual } from "node:crypto";
+      <details className="group">
+        <summary className="label flex w-fit cursor-pointer list-none items-center gap-2.5 transition-colors hover:text-paper [&::-webkit-details-marker]:hidden">
+          <span aria-hidden className="text-highlighter transition-transform duration-200 group-open:rotate-45">
+            +
+          </span>
+          Verify signatures in your receiver
+        </summary>
+        <div className="mt-4">
+          <Code
+            lang="js"
+            label="Node.js"
+            code={`import { createHmac, timingSafeEqual } from "node:crypto";
 
 // rawBody must be the exact request body string (don't re-serialise parsed JSON)
 function verify(secret, headers, rawBody) {
@@ -408,7 +422,9 @@ function verify(secret, headers, rawBody) {
   const expected = "v1=" + createHmac("sha256", secret).update(ts + "." + rawBody).digest("hex");
   const given = headers["x-reposcribe-signature"] ?? "";
   return expected.length === given.length && timingSafeEqual(Buffer.from(expected), Buffer.from(given));
-}`}</pre>
+}`}
+          />
+        </div>
       </details>
     </Section>
   );
@@ -465,30 +481,27 @@ function SyncSection() {
   const toggle = (t: string) => setTypes((cur) => (cur.includes(t) ? (cur.length > 1 ? cur.filter((x) => x !== t) : cur) : [...cur, t]));
 
   return (
-    <Section title="Auto-sync on GitHub push" subtitle="Keep docs fresh: GitHub calls RepoScribe on every push and the documents are regenerated automatically (public repositories).">
-      {error && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-300">
-          {error}
-        </p>
-      )}
+    <Section eyebrow="Automation" title="Auto-sync on push" subtitle="GitHub calls RepoScribe on every push and the documents are regenerated automatically. Public repositories only.">
+      {error && <ErrorLine>{error}</ErrorLine>}
       <form onSubmit={create} className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row">
-          <input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/owner/repo" required className={input} aria-label="Repository URL" />
-          <button className={btnPrimary} disabled={busy || !repo.trim()}>
+          <input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/owner/repo" required className="field field-mono" aria-label="Repository URL" />
+          <button className="btn btn-primary" disabled={busy || !repo.trim()}>
             Create sync
           </button>
         </div>
-        <div className="flex flex-wrap gap-3 text-sm">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Documents to regenerate">
           {DOC_TYPES.map((t) => (
-            <label key={t} className="flex items-center gap-1.5">
-              <input type="checkbox" checked={types.includes(t)} onChange={() => toggle(t)} />
+            <label key={t} className="chip-check">
+              <input type="checkbox" checked={types.includes(t)} onChange={() => toggle(t)} className="sr-only" />
+              <Check />
               {t}
             </label>
           ))}
         </div>
       </form>
       {created && (
-        <div className="space-y-2">
+        <div className="space-y-3">
           <SecretBox
             title="GitHub webhook settings"
             items={[
@@ -496,22 +509,23 @@ function SyncSection() {
               { label: "Secret", value: created.secret },
             ]}
           />
-          <p className="text-xs text-muted">
-            In the repository: <b>Settings &rarr; Webhooks &rarr; Add webhook</b>. Paste the URL and secret, set Content type to <code>application/json</code>, choose <b>Just the push event</b>.
+          <p className="text-sm leading-relaxed text-graphite">
+            In the repository, open <b className="font-medium text-paper">Settings &rarr; Webhooks &rarr; Add webhook</b>. Paste the URL and secret, set Content type to{" "}
+            <code className="font-mono text-xs text-paper">application/json</code>, and choose <b className="font-medium text-paper">Just the push event</b>.
           </p>
         </div>
       )}
       {items.length > 0 && (
-        <ul className="divide-y divide-line rounded-lg border border-line">
+        <ul className="border-t border-rule">
           {items.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+            <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-rule py-4">
               <div className="min-w-0">
-                <div className="font-medium">{s.repo}</div>
-                <div className="text-xs text-muted">
-                  {s.options.types.join(", ")} - {s.triggerCount} trigger{s.triggerCount === 1 ? "" : "s"} - last {fmt(s.lastTriggeredAt)}
+                <div className="text-paper">{s.repo}</div>
+                <div className="label mt-1">
+                  {s.options.types.join(", ")} &middot; {s.triggerCount} trigger{s.triggerCount === 1 ? "" : "s"} &middot; last {fmt(s.lastTriggeredAt)}
                 </div>
               </div>
-              <button className={btn} onClick={() => remove(s.id)}>
+              <button className="btn" onClick={() => remove(s.id)}>
                 Delete
               </button>
             </li>
@@ -526,14 +540,19 @@ export function DevPortal() {
   const [origin, setOrigin] = useState("https://your-app.vercel.app");
   useEffect(() => setOrigin(window.location.origin), []);
   return (
-    <div className="space-y-6">
-      <header className="space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight">Developers</h1>
-        <p className="max-w-3xl text-muted">
-          Integrate RepoScribe into your own tools: API key authentication, JSON endpoints, signed webhooks and GitHub auto-sync. Full reference on the{" "}
-          <a href="/docs" className="text-accent underline">
+    <div className="mx-auto max-w-[60rem] pt-14 sm:pt-20">
+      <header className="pb-14">
+        <p className="label reveal">Developers</p>
+        <h1 className="display reveal mt-5 text-[clamp(2.6rem,7.5vw,4.75rem)]" style={{ "--i": 1 } as CSSProperties}>
+          Call it from
+          <br />
+          your own code.
+        </h1>
+        <p className="lede reveal mt-7 max-w-[40rem]" style={{ "--i": 2 } as CSSProperties}>
+          API keys, JSON endpoints, signed webhooks and auto-sync on GitHub push. Every endpoint has a full reference on the{" "}
+          <Link href="/docs" className="text-paper underline decoration-highlighter underline-offset-4 hover:text-highlighter">
             API Docs
-          </a>{" "}
+          </Link>{" "}
           page.
         </p>
       </header>

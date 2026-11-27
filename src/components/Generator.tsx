@@ -1,15 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { api, ApiClientError, describeError, downloadText, type JobSummary, type JobView } from "@/lib/client";
 import { DOC_TYPES, STYLES, type DocType, type Style } from "@/lib/types";
+import { ParticleGlobe } from "./ParticleGlobe";
 import { Markdown } from "./Markdown";
 
 const TYPE_META: Record<DocType, { file: string; blurb: string }> = {
   readme: { file: "README.md", blurb: "Overview, install, usage" },
-  architecture: { file: "ARCHITECTURE.md", blurb: "Components + diagram" },
+  architecture: { file: "ARCHITECTURE.md", blurb: "Components and a diagram" },
   api: { file: "API.md", blurb: "Endpoints, CLI or functions" },
-  contributing: { file: "CONTRIBUTING.md", blurb: "Dev setup & PR flow" },
+  contributing: { file: "CONTRIBUTING.md", blurb: "Dev setup and PR flow" },
   changelog: { file: "CHANGELOG.md", blurb: "From recent commits" },
 };
 
@@ -17,50 +18,73 @@ const STYLE_LABEL: Record<Style, string> = {
   concise: "Concise",
   standard: "Standard",
   detailed: "Detailed",
-  beginner: "Beginner-friendly",
+  beginner: "Beginner",
 };
 
 const EXAMPLES = ["expressjs/express", "pallets/flask", "octocat/Hello-World"];
-const LANG_COLORS = ["#6366f1", "#10b981", "#f59e0b", "#ec4899", "#0ea5e9", "#8b5cf6", "#ef4444", "#14b8a6"];
+// Main language in highlighter yellow, the rest in descending greys.
+const LANG_SHADES = ["#ffe04b", "#edece8", "#a5a5ab", "#73737a", "#505056", "#3a3a40"];
 
-function ScoreRing({ score, label }: { score: number | null; label: string }) {
-  const r = 26;
-  const c = 2 * Math.PI * r;
-  const pct = score ?? 0;
-  const color = pct >= 90 ? "#10b981" : pct >= 75 ? "#84cc16" : pct >= 55 ? "#f59e0b" : "#ef4444";
+const stagger = (i: number) => ({ "--i": i }) as CSSProperties;
+
+function Check() {
   return (
-    <div className="flex flex-col items-center gap-1">
-      <svg width="64" height="64" viewBox="0 0 64 64" role="img" aria-label={`${label}: ${score ?? "not available"}${score !== null ? " out of 100" : ""}`}>
-        <circle cx="32" cy="32" r={r} fill="none" stroke="var(--border)" strokeWidth="6" />
-        {score !== null && (
-          <circle cx="32" cy="32" r={r} fill="none" stroke={color} strokeWidth="6" strokeLinecap="round" strokeDasharray={`${(pct / 100) * c} ${c}`} transform="rotate(-90 32 32)" />
-        )}
-        <text x="32" y="37" textAnchor="middle" fontSize="16" fontWeight="700" fill="currentColor">
-          {score ?? "-"}
-        </text>
+    <span className="check" aria-hidden>
+      <svg width="9" height="9" viewBox="0 0 10 10">
+        <path d="M1.5 5.2 4 7.6 8.6 2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
       </svg>
-      <span className="text-xs text-muted">{label}</span>
+    </span>
+  );
+}
+
+function HealthScore({ before, after }: { before: number | null; after: number | null }) {
+  const b = before ?? 0;
+  const delta = after !== null ? after - b : null;
+  return (
+    <div>
+      <div className="flex items-end gap-5">
+        <div>
+          <div className="label mb-1">Before</div>
+          <div className="display text-6xl text-graphite line-through decoration-removed/80 decoration-[3px]">{b}</div>
+        </div>
+        <span aria-hidden className="pb-2 font-mono text-graphite">
+          &rarr;
+        </span>
+        <div>
+          <div className="label mb-1">After</div>
+          <div className="display text-6xl">{after ?? "-"}</div>
+        </div>
+        {delta !== null && (
+          <span className={`mb-1.5 font-mono text-sm tabular-nums ${delta >= 0 ? "text-added" : "text-removed"}`}>
+            {delta >= 0 ? "+" : ""}
+            {delta}
+          </span>
+        )}
+      </div>
+      <div className="relative mt-6 h-1.5 bg-raised" role="img" aria-label={`README health went from ${b} to ${after ?? "not available"} out of 100`}>
+        {after !== null && <div className="absolute inset-y-0 left-0 bg-added transition-[width] duration-700" style={{ width: `${after}%` }} />}
+        <div className="absolute -inset-y-1.5 w-0.5 bg-removed" style={{ left: `calc(${b}% - 1px)` }} />
+      </div>
+      <div className="label mt-2 flex justify-between text-faint">
+        <span>0</span>
+        <span>100</span>
+      </div>
     </div>
   );
 }
 
-function Chip({ children }: { children: React.ReactNode }) {
-  return <span className="rounded-full border border-line bg-accent-soft px-2.5 py-0.5 text-xs text-ink">{children}</span>;
-}
-
-function Progress({ job }: { job: JobView }) {
-  const pct = Math.round((job.progress.completed / Math.max(1, job.progress.total)) * 100);
+function Progress({ job, pct }: { job: JobView; pct: number }) {
   return (
-    <section className="rounded-xl border border-line bg-surface p-5" aria-live="polite">
-      <div className="mb-2 flex items-center justify-between text-sm">
-        <span className="font-medium">{job.progress.step}</span>
-        <span className="text-muted">{pct}%</span>
+    <section className="panel reveal p-5" aria-live="polite">
+      <div className="mb-3 flex items-center justify-between gap-4">
+        <span className="label text-paper">{job.progress.step}</span>
+        <span className="font-mono text-xs tabular-nums text-graphite">{pct}%</span>
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-accent-soft" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-        <div className="h-full rounded-full bg-accent transition-all duration-500" style={{ width: `${Math.max(pct, 6)}%` }} />
+      <div className="meter" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Generation progress">
+        <span style={{ width: `${Math.max(pct, 5)}%` }} />
       </div>
-      <p className="mt-3 text-xs text-muted">
-        {job.repo.fullName} - generating {job.options.types.map((t) => TYPE_META[t].file).join(", ")}. This usually takes 10-40 seconds.
+      <p className="mt-3 text-xs text-graphite">
+        {job.repo.fullName}: writing {job.options.types.map((t) => TYPE_META[t].file).join(", ")}. This usually takes 10 to 40 seconds.
       </p>
     </section>
   );
@@ -195,6 +219,9 @@ export function Generator() {
   const current = job?.documents[activeTab];
   const finished = job?.status === "completed" && docs.length > 0;
   const suggestions = job?.health?.after?.checks.filter((c) => !c.passed) ?? [];
+  const pct = job ? Math.round((job.progress.completed / Math.max(1, job.progress.total)) * 100) : 0;
+  const sphereProgress = busy ? Math.max(0.06, pct / 100) : finished ? 1 : 0;
+  const hasHealth = !!job?.health && !!(job.health.before || job.health.after);
 
   async function copy() {
     if (!current) return;
@@ -203,98 +230,110 @@ export function Generator() {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      setError("Clipboard access was denied - use Download instead.");
+      setError("Clipboard access was denied. Use Download instead.");
     }
   }
 
   return (
-    <div className="space-y-8">
-      <section className="space-y-3 pt-2">
-        <h1 className="text-balance text-3xl font-bold tracking-tight sm:text-4xl">
-          Turn any GitHub repo into <span className="text-accent">documentation people actually read</span>
-        </h1>
-        <p className="max-w-2xl text-muted">
-          Paste a repository link. RepoScribe reads the code, then Gemini writes a README, architecture guide with a diagram, API reference, contributing guide or changelog - and scores the README before and after.
-        </p>
-      </section>
-
-      <form onSubmit={generate} className="space-y-5 rounded-xl border border-line bg-surface p-5 shadow-sm">
-        <div>
-          <label htmlFor="repo" className="mb-1.5 block text-sm font-medium">
-            GitHub repository
-          </label>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input
-              id="repo"
-              value={repoUrl}
-              onChange={(e) => setRepoUrl(e.target.value)}
-              placeholder="https://github.com/owner/repo"
-              autoComplete="off"
-              spellCheck={false}
-              required
-              className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3.5 py-2.5 text-sm outline-none focus:border-accent"
-            />
-            <button
-              type="submit"
-              disabled={busy || !repoUrl.trim()}
-              className="rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {busy ? "Generating..." : "Generate docs"}
-            </button>
-          </div>
-          <p className="mt-2 text-xs text-muted">
-            Try:{" "}
-            {EXAMPLES.map((ex, i) => (
-              <span key={ex}>
-                <button type="button" onClick={() => setRepoUrl(`https://github.com/${ex}`)} className="text-accent underline-offset-2 hover:underline">
-                  {ex}
-                </button>
-                {i < EXAMPLES.length - 1 ? ", " : ""}
-              </span>
-            ))}
+    <div>
+      {/* ------------------------------ hero ------------------------------ */}
+      <section className="relative">
+        {/* Full-bleed stage, like motion.dev: the globe's dust drifts across the whole width. */}
+        <div className="globe-stage relative left-1/2 h-[440px] w-screen -translate-x-1/2 sm:h-[600px]">
+          <ParticleGlobe busy={busy} progress={sphereProgress} className="absolute inset-0 h-full w-full" />
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-b from-transparent to-carbon" />
+        </div>
+        <div className="column relative -mt-24 sm:-mt-36">
+          <p className="label reveal" style={stagger(1)}>
+            GitHub repository <span className="text-highlighter">&rarr;</span> Markdown docs
+          </p>
+          <h1 className="display reveal mt-5 text-[clamp(2.75rem,8.5vw,5.25rem)]" style={stagger(2)}>
+            Read the code.
+            <br />
+            Write the docs.
+          </h1>
+          <p className="lede reveal mt-7 max-w-[38rem]" style={stagger(3)}>
+            Paste a GitHub link. RepoScribe reads the repository, then Gemini drafts the README, an architecture guide with a diagram, an API reference, a contributing guide or a
+            changelog. The README is scored before and after.
           </p>
         </div>
+      </section>
 
-        <fieldset>
-          <legend className="mb-1.5 text-sm font-medium">What to generate</legend>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-            {DOC_TYPES.map((t) => {
-              const on = types.includes(t);
-              return (
-                <button
-                  key={t}
-                  type="button"
-                  role="checkbox"
-                  aria-checked={on}
-                  onClick={() => toggleType(t)}
-                  className={`rounded-lg border px-3 py-2 text-left transition-colors ${on ? "border-accent bg-accent-soft" : "border-line hover:border-accent/60"}`}
-                >
-                  <span className="block text-sm font-medium">{TYPE_META[t].file}</span>
-                  <span className="block text-xs text-muted">{TYPE_META[t].blurb}</span>
-                </button>
-              );
-            })}
+      {/* ------------------------------ form ------------------------------ */}
+      <form onSubmit={generate} className="column reveal mt-14 space-y-9" style={stagger(4)}>
+        <div>
+          <label htmlFor="repo" className="label mb-2 block">
+            Repository
+          </label>
+          <input
+            id="repo"
+            value={repoUrl}
+            onChange={(e) => setRepoUrl(e.target.value)}
+            placeholder="https://github.com/owner/repo"
+            autoComplete="off"
+            spellCheck={false}
+            required
+            className="field field-mono py-4 text-[0.875rem]"
+          />
+          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+            <span className="label text-faint">Try</span>
+            {EXAMPLES.map((ex) => (
+              <button
+                key={ex}
+                type="button"
+                onClick={() => setRepoUrl(`https://github.com/${ex}`)}
+                className="font-mono text-[0.7rem] text-paper-dim underline decoration-rule-strong underline-offset-4 transition-colors hover:text-highlighter hover:decoration-highlighter"
+              >
+                {ex}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <fieldset aria-labelledby="docs-label">
+          <div className="mb-2 flex items-baseline justify-between">
+            <span id="docs-label" className="label">
+              Documents
+            </span>
+            <span className="label text-faint">
+              {types.length} of {DOC_TYPES.length} selected
+            </span>
+          </div>
+          <div className="cell-grid cell-grid-3">
+            {DOC_TYPES.map((t) => (
+              <button key={t} type="button" role="checkbox" aria-checked={types.includes(t)} onClick={() => toggleType(t)} className="cell">
+                <Check />
+                <span className="min-w-0">
+                  <span className="block font-mono text-[0.75rem] text-paper" style={{ fontVariationSettings: '"wdth" 92' }}>
+                    {TYPE_META[t].file}
+                  </span>
+                  <span className="mt-1 block text-[0.8rem] text-graphite">{TYPE_META[t].blurb}</span>
+                </span>
+              </button>
+            ))}
+            <div className="cell-filler" aria-hidden />
           </div>
         </fieldset>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label htmlFor="style" className="mb-1.5 block text-sm font-medium">
+        <div className="grid gap-6 sm:grid-cols-[minmax(0,1fr)_12rem]">
+          <fieldset aria-labelledby="style-label">
+            <span id="style-label" className="label mb-2 block">
               Style
-            </label>
-            <select id="style" value={style} onChange={(e) => setStyle(e.target.value as Style)} className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm">
+            </span>
+            <div className="segmented">
               {STYLES.map((s) => (
-                <option key={s} value={s}>
+                <label key={s}>
+                  <input type="radio" name="style" value={s} checked={style === s} onChange={() => setStyle(s)} className="sr-only" />
                   {STYLE_LABEL[s]}
-                </option>
+                </label>
               ))}
-            </select>
-          </div>
+            </div>
+          </fieldset>
           <div>
-            <label htmlFor="lang" className="mb-1.5 block text-sm font-medium">
+            <label htmlFor="lang" className="label mb-2 block">
               Language
             </label>
-            <input id="lang" value={language} onChange={(e) => setLanguage(e.target.value)} list="langs" maxLength={40} className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm" />
+            <input id="lang" value={language} onChange={(e) => setLanguage(e.target.value)} list="langs" maxLength={40} className="field py-[0.6rem]" />
             <datalist id="langs">
               {["English", "Hindi", "Kannada", "Spanish", "French", "German", "Japanese", "Portuguese"].map((l) => (
                 <option key={l} value={l} />
@@ -303,97 +342,136 @@ export function Generator() {
           </div>
         </div>
 
-        <details className="text-sm">
-          <summary className="cursor-pointer text-muted hover:text-ink">Private repository?</summary>
-          <div className="mt-2 space-y-1">
+        <details className="group border-t border-rule pt-5">
+          <summary className="label flex w-fit cursor-pointer list-none items-center gap-2.5 transition-colors hover:text-paper [&::-webkit-details-marker]:hidden">
+            <span aria-hidden className="text-highlighter transition-transform duration-200 group-open:rotate-45">
+              +
+            </span>
+            Private repository
+          </summary>
+          <div className="mt-4 space-y-2">
             <input
               type="password"
               value={token}
               onChange={(e) => setToken(e.target.value)}
               placeholder="GitHub personal access token (read-only)"
               autoComplete="off"
-              className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm"
+              className="field field-mono"
               aria-label="GitHub personal access token"
             />
-            <p className="text-xs text-muted">Sent only with this request to read the repository. It is never stored or logged.</p>
+            <p className="text-xs text-graphite">Sent only with this request to read the repository. It is never stored or logged.</p>
           </div>
         </details>
+
+        <button type="submit" className="cta" data-busy={busy} disabled={busy}>
+          <span className="min-w-0 truncate">{busy ? (job?.progress.step ?? "Starting") : `Generate ${types.length} document${types.length > 1 ? "s" : ""}`}</span>
+          <span className="cta-arrow" aria-hidden>
+            &rarr;
+          </span>
+        </button>
       </form>
 
-      {error && (
-        <div role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-300">
-          {error}
-        </div>
-      )}
+      {/* ------------------------------ status ------------------------------ */}
+      <div className="column mt-6 space-y-4 empty:hidden">
+        {error && (
+          <div role="alert" className="alert reveal">
+            <span className="label mr-3 text-removed">Error</span>
+            {error}
+          </div>
+        )}
+        {busy && job && job.status !== "completed" && job.status !== "failed" && <Progress job={job} pct={pct} />}
+        {busy && !job && <div className="panel label animate-pulse p-5">Submitting</div>}
+      </div>
 
-      {busy && job && job.status !== "completed" && job.status !== "failed" && <Progress job={job} />}
-      {busy && !job && <div className="animate-pulse rounded-xl border border-line bg-surface p-5 text-sm text-muted">Submitting...</div>}
-
+      {/* ------------------------------ results ------------------------------ */}
       {finished && job && current && (
-        <div ref={resultsRef} className="scroll-mt-20 space-y-5">
-          <section className="flex flex-wrap items-center gap-6 rounded-xl border border-line bg-surface p-5">
-            <div className="min-w-0 flex-1 space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <a href={job.repo.url} target="_blank" rel="noopener noreferrer" className="truncate text-lg font-semibold text-accent hover:underline">
-                  {job.repo.fullName}
-                </a>
-                {job.cached && <Chip>served from cache</Chip>}
-                {job.warnings.length > 0 && <Chip>partial</Chip>}
-              </div>
-              {job.repo.description && <p className="text-sm text-muted">{job.repo.description}</p>}
-              <div className="flex flex-wrap gap-1.5 text-xs text-muted">
-                {job.repo.branch && <span>branch {job.repo.branch}</span>}
-                {job.repo.language && <span>- {job.repo.language}</span>}
-                {job.repo.license && <span>- {job.repo.license}</span>}
-                {typeof job.repo.stars === "number" && <span>- {job.repo.stars.toLocaleString()} stars</span>}
-                {job.usage.durationMs > 0 && <span>- {(job.usage.durationMs / 1000).toFixed(1)}s</span>}
-                {job.usage.outputTokens > 0 && <span>- {(job.usage.promptTokens + job.usage.outputTokens).toLocaleString()} tokens</span>}
-              </div>
-              {job.analysis && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {job.analysis.stack.slice(0, 10).map((s) => (
-                    <Chip key={s}>{s}</Chip>
-                  ))}
-                </div>
-              )}
-            </div>
-            {job.health && (job.health.before || job.health.after) && (
-              <div className="flex items-center gap-3" aria-label="README health score">
-                <ScoreRing score={job.health.before?.score ?? 0} label="README before" />
-                <span aria-hidden className="text-muted">
-                  &rarr;
-                </span>
-                <ScoreRing score={job.health.after?.score ?? null} label="after" />
-              </div>
-            )}
-          </section>
+        <div ref={resultsRef} className="column mt-24 scroll-mt-24">
+          <div className="hatch-band mb-12" aria-hidden />
 
-          {job.analysis && job.analysis.languages.length > 0 && (
-            <section className="rounded-xl border border-line bg-surface p-5">
-              <div className="mb-2 flex h-2.5 overflow-hidden rounded-full" role="img" aria-label="Language breakdown">
-                {job.analysis.languages.map((l, i) => (
-                  <div key={l.name} style={{ width: `${l.percent}%`, background: LANG_COLORS[i % LANG_COLORS.length] }} title={`${l.name} ${l.percent}%`} />
-                ))}
-              </div>
-              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-                {job.analysis.languages.map((l, i) => (
-                  <li key={l.name} className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full" style={{ background: LANG_COLORS[i % LANG_COLORS.length] }} />
-                    {l.name} {l.percent}%
+          <header className="reveal space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="label mr-1">Result</span>
+              {job.cached && <span className="tag">Served from cache</span>}
+              {job.warnings.length > 0 && <span className="tag">Partial</span>}
+            </div>
+            <h2 className="heading text-[clamp(1.9rem,5vw,2.75rem)]">
+              <a href={job.repo.url} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-highlighter">
+                {job.repo.fullName}
+                <span aria-hidden className="ml-2 text-[0.6em] text-graphite">
+                  &#8599;
+                </span>
+              </a>
+            </h2>
+            {job.repo.description && <p className="max-w-2xl text-paper-dim">{job.repo.description}</p>}
+            <ul className="flex flex-wrap gap-x-6 gap-y-1.5 pt-1">
+              {[
+                ["Branch", job.repo.branch],
+                ["Language", job.repo.language],
+                ["License", job.repo.license],
+                ["Stars", typeof job.repo.stars === "number" ? job.repo.stars.toLocaleString() : null],
+                ["Time", job.usage.durationMs > 0 ? `${(job.usage.durationMs / 1000).toFixed(1)}s` : null],
+                ["Tokens", job.usage.outputTokens > 0 ? (job.usage.promptTokens + job.usage.outputTokens).toLocaleString() : null],
+              ]
+                .filter(([, v]) => v)
+                .map(([k, v]) => (
+                  <li key={k} className="label">
+                    <span className="text-faint">{k}</span> <span className="text-paper-dim">{v}</span>
                   </li>
                 ))}
-              </ul>
-              <p className="mt-2 text-xs text-muted">
-                Analysed {job.analysis.analyzedFiles.length} of {job.analysis.fileCount.toLocaleString()} files
-                {job.analysis.treeTruncated ? " (repository tree was truncated by GitHub)" : ""}.
-              </p>
-            </section>
-          )}
+            </ul>
+          </header>
+
+          <div className={`reveal mt-10 grid border-y border-rule ${hasHealth ? "sm:grid-cols-2" : ""}`} style={stagger(1)}>
+            {hasHealth && job.health && (
+              <section className="py-8 sm:pr-10">
+                <h3 className="label mb-6">README health</h3>
+                <HealthScore before={job.health.before?.score ?? 0} after={job.health.after?.score ?? null} />
+              </section>
+            )}
+            {job.analysis && (
+              <section className={`py-8 ${hasHealth ? "border-t border-rule sm:border-t-0 sm:border-l sm:pl-10" : ""}`}>
+                {job.analysis.stack.length > 0 && (
+                  <>
+                    <h3 className="label mb-3">Stack</h3>
+                    <div className="flex flex-wrap gap-1.5">
+                      {job.analysis.stack.slice(0, 10).map((s) => (
+                        <span key={s} className="tag">
+                          {s}
+                        </span>
+                      ))}
+                    </div>
+                  </>
+                )}
+                {job.analysis.languages.length > 0 && (
+                  <>
+                    <h3 className="label mb-3 mt-7">Languages</h3>
+                    <div className="flex h-2 gap-px" role="img" aria-label="Language breakdown">
+                      {job.analysis.languages.map((l, i) => (
+                        <div key={l.name} style={{ width: `${l.percent}%`, background: LANG_SHADES[i % LANG_SHADES.length] }} title={`${l.name} ${l.percent}%`} />
+                      ))}
+                    </div>
+                    <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5">
+                      {job.analysis.languages.map((l, i) => (
+                        <li key={l.name} className="label flex items-center gap-1.5">
+                          <span className="dot" style={{ background: LANG_SHADES[i % LANG_SHADES.length] }} />
+                          <span className="text-paper-dim">{l.name}</span> {l.percent}%
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                <p className="mt-6 text-xs text-graphite">
+                  Analysed {job.analysis.analyzedFiles.length} of {job.analysis.fileCount.toLocaleString()} files
+                  {job.analysis.treeTruncated ? " (GitHub truncated the repository tree)" : ""}.
+                </p>
+              </section>
+            )}
+          </div>
 
           {job.warnings.length > 0 && (
-            <div role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-200">
-              <b>Some documents were skipped:</b>
-              <ul className="ml-5 list-disc">
+            <div role="status" className="notice mt-6">
+              <span className="label mb-1 block text-highlighter">Some documents were skipped</span>
+              <ul className="ml-5 list-disc text-paper-dim">
                 {job.warnings.map((w) => (
                   <li key={w}>{w}</li>
                 ))}
@@ -401,72 +479,86 @@ export function Generator() {
             </div>
           )}
 
-          <section className="overflow-hidden rounded-xl border border-line bg-surface">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
-              <div role="tablist" aria-label="Generated documents" className="flex flex-wrap gap-1">
+          <section className="panel reveal mt-10" style={stagger(2)}>
+            <div className="flex flex-wrap items-stretch justify-between border-b border-rule">
+              <div role="tablist" aria-label="Generated documents" className="flex flex-wrap">
                 {docs.map((t) => (
                   <button
                     key={t}
                     role="tab"
                     aria-selected={t === activeTab}
                     onClick={() => setTab(t)}
-                    className={`rounded-md px-3 py-1.5 text-sm ${t === activeTab ? "bg-accent-soft font-medium text-accent" : "text-muted hover:text-ink"}`}
+                    className={`relative border-r border-rule px-4 py-3.5 font-mono text-[0.7rem] transition-colors ${t === activeTab ? "bg-carbon text-paper" : "text-graphite hover:text-paper"}`}
                   >
+                    {t === activeTab && <span aria-hidden className="absolute inset-x-0 top-0 h-px bg-highlighter" />}
                     {TYPE_META[t].file}
                   </button>
                 ))}
               </div>
-              <div className="flex flex-wrap items-center gap-1 text-sm">
-                <button onClick={() => setRaw(!raw)} className="rounded-md px-2.5 py-1.5 text-muted hover:text-ink">
+              <div className="flex flex-wrap items-center px-2 py-1.5">
+                <button onClick={() => setRaw(!raw)} className="btn btn-ghost">
                   {raw ? "Preview" : "Markdown"}
                 </button>
-                <button onClick={copy} className="rounded-md px-2.5 py-1.5 text-muted hover:text-ink">
-                  {copied ? "Copied!" : "Copy"}
+                <button onClick={copy} className="btn btn-ghost">
+                  {copied ? "Copied" : "Copy"}
                 </button>
-                <button onClick={() => downloadText(TYPE_META[activeTab].file, current.markdown)} className="rounded-md px-2.5 py-1.5 text-muted hover:text-ink">
+                <button onClick={() => downloadText(TYPE_META[activeTab].file, current.markdown)} className="btn btn-ghost">
                   Download
                 </button>
                 {docs.length > 1 && (
                   <button
                     onClick={() => downloadText(`${job.repo.fullName.replace("/", "-")}-docs.md`, docs.map((t) => job.documents[t]!.markdown).join("\n\n---\n\n"))}
-                    className="rounded-md px-2.5 py-1.5 text-muted hover:text-ink"
+                    className="btn btn-ghost"
                   >
                     Download all
                   </button>
                 )}
               </div>
             </div>
-            <div className="max-h-[70vh] overflow-auto p-5 sm:p-7">
-              {raw ? <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">{current.markdown}</pre> : <Markdown>{current.markdown}</Markdown>}
+            <div className="max-h-[72vh] overflow-auto bg-carbon px-5 py-8 sm:px-10 sm:py-10">
+              {raw ? <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-paper-dim">{current.markdown}</pre> : <Markdown>{current.markdown}</Markdown>}
             </div>
-            <div className="border-t border-line p-3">
+            <div className="flex flex-col gap-2 border-t border-rule p-3 sm:flex-row">
               <label htmlFor="refine" className="sr-only">
                 Refine this document
               </label>
-              <div className="flex flex-col gap-2 sm:flex-row">
+              <div className="relative min-w-0 flex-1">
+                <span aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-sm text-highlighter">
+                  &gt;
+                </span>
                 <input
                   id="refine"
                   value={instruction}
                   onChange={(e) => setInstruction(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && void refine()}
                   maxLength={500}
-                  placeholder={`Refine ${TYPE_META[activeTab].file}: "make the install section shorter", "add a troubleshooting section"...`}
-                  className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
+                  placeholder={`Refine ${TYPE_META[activeTab].file}: "make the install section shorter"`}
+                  className="field field-mono pl-9"
                 />
-                <button onClick={() => void refine()} disabled={refining || instruction.trim().length < 3} className="rounded-lg border border-accent px-4 py-2 text-sm font-medium text-accent hover:bg-accent-soft disabled:opacity-50">
-                  {refining ? "Refining..." : "Refine"}
-                </button>
               </div>
+              <button onClick={() => void refine()} disabled={refining || instruction.trim().length < 3} className="btn">
+                {refining ? "Refining" : "Refine"}
+              </button>
             </div>
           </section>
 
           {suggestions.length > 0 && activeTab === "readme" && (
-            <details className="rounded-xl border border-line bg-surface p-4 text-sm">
-              <summary className="cursor-pointer font-medium">README health: {suggestions.length} suggestion{suggestions.length > 1 ? "s" : ""} left</summary>
-              <ul className="mt-2 ml-5 list-disc space-y-1 text-muted">
+            <details className="group mt-6 border border-rule">
+              <summary className="label flex cursor-pointer list-none items-center justify-between px-4 py-3.5 transition-colors hover:text-paper [&::-webkit-details-marker]:hidden">
+                README health: {suggestions.length} suggestion{suggestions.length > 1 ? "s" : ""} left
+                <span aria-hidden className="text-highlighter transition-transform duration-200 group-open:rotate-45">
+                  +
+                </span>
+              </summary>
+              <ul className="space-y-2.5 border-t border-rule px-4 py-4 text-sm">
                 {suggestions.map((s) => (
-                  <li key={s.id}>
-                    <b className="text-ink">{s.label}:</b> {s.hint}
+                  <li key={s.id} className="flex gap-3">
+                    <span aria-hidden className="font-mono text-highlighter">
+                      +
+                    </span>
+                    <span>
+                      <span className="text-paper">{s.label}.</span> <span className="text-graphite">{s.hint}</span>
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -475,24 +567,32 @@ export function Generator() {
         </div>
       )}
 
+      {/* ------------------------------ history ------------------------------ */}
       {history.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Recent generations</h2>
-          <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+        <section className="column mt-24">
+          <div className="mb-3 flex items-baseline justify-between">
+            <h2 className="label">Recent generations</h2>
+            <span className="label text-faint">{history.length}</span>
+          </div>
+          <ul className="border-t border-rule">
             {history.map((h) => (
-              <li key={h.id}>
-                <button onClick={() => void openFromHistory(h.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm hover:bg-accent-soft">
-                  <span className="min-w-0 truncate font-medium">{h.repo.fullName}</span>
-                  <span className="flex shrink-0 items-center gap-3 text-xs text-muted">
-                    <span>{h.types.join(", ")}</span>
-                    {h.health?.after != null && (
-                      <span>
-                        {h.health.before ?? 0} &rarr; {h.health.after}
-                      </span>
-                    )}
-                    <span className={h.status === "failed" ? "text-red-500" : ""}>{h.status}</span>
-                    <time dateTime={h.createdAt}>{new Date(h.createdAt).toLocaleDateString()}</time>
+              <li key={h.id} className="border-b border-rule">
+                <button
+                  onClick={() => void openFromHistory(h.id)}
+                  className="group grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 px-1 py-4 text-left transition-colors hover:bg-panel sm:grid-cols-[minmax(0,1fr)_10rem_5rem_6rem_5.5rem]"
+                >
+                  <span className="min-w-0 truncate text-[0.95rem] text-paper transition-colors group-hover:text-highlighter">{h.repo.fullName}</span>
+                  <span className="label hidden truncate sm:block">{h.types.join(", ")}</span>
+                  <span className="hidden font-mono text-xs tabular-nums text-graphite sm:block">
+                    {h.health?.after != null ? `${h.health.before ?? 0} â†’ ${h.health.after}` : ""}
                   </span>
+                  <span className="label flex items-center gap-2">
+                    <span className="dot" style={{ background: h.status === "completed" ? "var(--added)" : h.status === "failed" ? "var(--removed)" : "var(--highlighter)" }} />
+                    {h.status}
+                  </span>
+                  <time dateTime={h.createdAt} className="label hidden text-right sm:block">
+                    {new Date(h.createdAt).toLocaleDateString()}
+                  </time>
                 </button>
               </li>
             ))}

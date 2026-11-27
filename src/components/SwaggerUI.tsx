@@ -43,9 +43,10 @@ export function SwaggerUI() {
   }, []);
 
   return (
-    <div className="overflow-hidden rounded-xl border border-line bg-white text-black">
+    <div className="overflow-hidden border border-rule">
       {error && (
-        <p className="p-6 text-sm">
+        <p className="alert m-4">
+          <span className="label mr-3 text-removed">Error</span>
           Could not load the interactive viewer. The raw specification is available at{" "}
           <a className="underline" href="/api/v1/openapi.json">
             /api/v1/openapi.json
@@ -53,7 +54,9 @@ export function SwaggerUI() {
           .
         </p>
       )}
-      <div id="swagger-root" />
+      <div className="swagger-dark bg-white px-2 pb-4 text-black">
+        <div id="swagger-root" />
+      </div>
     </div>
   );
 }

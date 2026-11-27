@@ -251,7 +251,8 @@ export function kv(): KV {
     g.__rsKv =
       kind === "upstash"
         ? new UpstashKV(env.redisUrl, env.redisToken)
-        : new LocalKV(process.env.NODE_ENV === "test" ? null : join(process.cwd(), ".data", "store.json"));
+        : // turbopackIgnore: without it the dev server watches store.json and reloads the page on every write.
+          new LocalKV(process.env.NODE_ENV === "test" ? null : join(/* turbopackIgnore: true */ process.cwd(), ".data", "store.json"));
   }
   return g.__rsKv;
 }

@@ -15,8 +15,28 @@ export function Mermaid({ chart }: { chart: string }) {
     (async () => {
       try {
         const mermaid = (await import("mermaid")).default;
-        const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: dark ? "dark" : "default" });
+        const css = getComputedStyle(document.documentElement);
+        const font = css.getPropertyValue("--font-mona").trim() || "ui-sans-serif, sans-serif";
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          theme: "base",
+          themeVariables: {
+            darkMode: true,
+            fontFamily: font,
+            background: "#09090b",
+            primaryColor: "#19191c",
+            primaryTextColor: "#edece8",
+            primaryBorderColor: "#3a3a41",
+            secondaryColor: "#111113",
+            tertiaryColor: "#111113",
+            lineColor: "#8d8d94",
+            textColor: "#c4c3be",
+            clusterBkg: "#111113",
+            clusterBorder: "#26262b",
+            edgeLabelBackground: "#111113",
+          },
+        });
         const valid = await mermaid.parse(chart, { suppressErrors: true });
         if (!valid) throw new Error("invalid diagram");
         const out = await mermaid.render(id, chart);
@@ -34,17 +54,17 @@ export function Mermaid({ chart }: { chart: string }) {
   if (failed) {
     return (
       <figure className="not-prose my-4">
-        <pre className="overflow-x-auto rounded-lg border border-line bg-surface p-3 text-xs">{chart}</pre>
-        <figcaption className="mt-1 text-xs text-muted">Diagram source (could not be rendered - paste it into mermaid.live to tweak).</figcaption>
+        <pre className="overflow-x-auto border border-rule bg-panel p-3 font-mono text-xs text-paper-dim">{chart}</pre>
+        <figcaption className="label mt-2">Diagram source. It could not be rendered; paste it into mermaid.live to fix it.</figcaption>
       </figure>
     );
   }
   if (!svg) {
-    return <div className="not-prose my-4 animate-pulse rounded-lg border border-line bg-surface p-6 text-center text-xs text-muted">Rendering diagram...</div>;
+    return <div className="not-prose label my-4 animate-pulse border border-rule bg-panel p-6 text-center">Rendering diagram</div>;
   }
   return (
     <div
-      className="not-prose my-4 overflow-x-auto rounded-lg border border-line bg-surface p-3 [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full"
+      className="not-prose hatch my-6 overflow-x-auto border border-rule bg-panel p-5 [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full"
       role="img"
       aria-label="Architecture diagram"
       dangerouslySetInnerHTML={{ __html: svg }}

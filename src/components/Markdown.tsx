@@ -8,7 +8,7 @@ import { Mermaid } from "./Mermaid";
 /** Safe Markdown renderer: raw HTML is not rendered, `javascript:` URLs are stripped by react-markdown. */
 export function Markdown({ children }: { children: string }) {
   return (
-    <div className="markdown prose prose-zinc max-w-none dark:prose-invert prose-headings:scroll-mt-20 prose-a:text-accent">
+    <div className="markdown prose max-w-none prose-headings:scroll-mt-24">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
