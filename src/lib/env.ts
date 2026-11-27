@@ -46,7 +46,9 @@ export const env = {
     return process.env.GEMINI_MODEL?.trim() || "gemini-flash-latest";
   },
   get geminiFallbacks() {
-    return (process.env.GEMINI_FALLBACK_MODELS ?? "gemini-2.5-flash,gemini-2.0-flash,gemini-flash-lite-latest")
+    // Lite models first: they come from a separate capacity pool and answer in ~1-3 s when the
+    // full Flash models are overloaded. Retired ids (gemini-2.0-flash, gemini-2.5-flash) now 404.
+    return (process.env.GEMINI_FALLBACK_MODELS ?? "gemini-flash-lite-latest,gemini-3.5-flash-lite,gemini-3.8-flash")
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);

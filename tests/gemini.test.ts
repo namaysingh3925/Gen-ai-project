@@ -74,6 +74,51 @@ describe("Gemini client", () => {
     }
   }, 20_000);
 
+  it("moves to the fallback model when the primary stays overloaded, but keeps preferring the primary", async () => {
+    const paths: string[] = [];
+    const srv = await startServer((r, res) => {
+      paths.push(r.url!);
+      if (r.url!.includes("primary-model")) res.writeHead(503).end(JSON.stringify({ error: { message: "overloaded", status: "UNAVAILABLE" } }));
+      else res.writeHead(200).end(JSON.stringify(okBody("# From fallback")));
+    });
+    process.env.GEMINI_BASE_URL = srv.url;
+    try {
+      expect(await generateText(req)).toMatchObject({ text: "# From fallback", model: "fallback-model" });
+      expect(paths.filter((p) => p.includes("primary-model"))).toHaveLength(2); // one retry, then move on
+      paths.length = 0;
+      await generateText(req);
+      expect(paths[0]).toContain("primary-model"); // not permanently demoted
+    } finally {
+      await srv.close();
+    }
+  }, 40_000);
+
+  it("gives up on a model that is too slow and leaves time for the fallback", async () => {
+    const srv = await startServer((r, res) => {
+      if (r.url!.includes("primary-model")) return; // never answers
+      res.writeHead(200).end(JSON.stringify(okBody("# Fast fallback")));
+    });
+    process.env.GEMINI_BASE_URL = srv.url;
+    try {
+      const started = Date.now();
+      const out = await generateText({ ...req, deadline: Date.now() + 20_000 });
+      expect(out).toMatchObject({ text: "# Fast fallback", model: "fallback-model" });
+      expect(Date.now() - started).toBeLessThan(15_000); // primary got about half the budget, not all of it
+    } finally {
+      await srv.close();
+    }
+  }, 30_000);
+
+  it("reports llm_unavailable when every model is overloaded", async () => {
+    const srv = await startServer((_r, res) => res.writeHead(503).end(JSON.stringify({ error: { message: "overloaded" } })));
+    process.env.GEMINI_BASE_URL = srv.url;
+    try {
+      await expect(generateText(req)).rejects.toMatchObject({ status: 502, code: "llm_unavailable" });
+    } finally {
+      await srv.close();
+    }
+  }, 40_000);
+
   it("maps rejected credentials to a safe 502 without leaking upstream detail", async () => {
     const srv = await startServer((_r, res) => res.writeHead(400).end(JSON.stringify({ error: { message: "API key not valid. Please pass a valid API key." } })));
     process.env.GEMINI_BASE_URL = srv.url;

@@ -2,7 +2,9 @@
  * Direct Gemini integration (REST `generateContent`, no SDK/wrapper).
  *  - API key is sent in the `x-goog-api-key` header (never in the URL, so it can't leak into logs).
  *  - Retries 429/5xx with exponential backoff (honouring Retry-After) inside a deadline.
- *  - If a model id is unknown (404) it transparently falls back to GEMINI_FALLBACK_MODELS.
+ *  - If a model id is unknown (404), keeps failing with 5xx, or is too slow, it falls back to
+ *    GEMINI_FALLBACK_MODELS. Each model but the last gets only part of the remaining time, so one
+ *    overloaded model cannot use up the whole budget.
  */
 import { env } from "./env";
 import { ApiError } from "./http";
@@ -25,6 +27,15 @@ export interface LlmResult {
 }
 
 class ModelNotFound extends Error {}
+/** The model kept answering 5xx (usually "overloaded") after retries: worth trying a fallback model. */
+class ModelOverloaded extends Error {
+  constructor(
+    readonly model: string,
+    readonly status: number,
+  ) {
+    super(`${model} unavailable (${status})`);
+  }
+}
 
 let workingModel: string | null = null;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -88,7 +99,7 @@ interface GeminiResponse {
   error?: { message?: string; status?: string };
 }
 
-async function callModel(model: string, req: LlmRequest): Promise<LlmResult> {
+async function callModel(model: string, req: LlmRequest, maxAttempts = 3): Promise<LlmResult> {
   const id = model.replace(/^models\//, "");
   const url = `${env.geminiBaseUrl}/v1beta/models/${encodeURIComponent(id)}:generateContent`;
   const body = JSON.stringify({
@@ -97,7 +108,6 @@ async function callModel(model: string, req: LlmRequest): Promise<LlmResult> {
     generationConfig: { temperature: req.temperature ?? 0.4, maxOutputTokens: req.maxOutputTokens ?? 8192 },
   });
 
-  const maxAttempts = 3;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const remaining = (req.deadline ?? Infinity) - Date.now();
     if (remaining < 4000) throw new ApiError(504, "llm_timeout", "Ran out of time before Gemini could respond.");
@@ -160,7 +170,8 @@ async function callModel(model: string, req: LlmRequest): Promise<LlmResult> {
       });
     }
     if (RETRYABLE.has(res.status)) {
-      throw new ApiError(502, "llm_unavailable", "Gemini is temporarily unavailable. Try again shortly.");
+      console.warn("[gemini] model unavailable after retries:", id, res.status, errBody.error?.status ?? "");
+      throw new ModelOverloaded(id, res.status);
     }
     console.error("[gemini] request rejected:", res.status, message.slice(0, 200));
     throw new ApiError(502, "llm_bad_request", `Gemini rejected the request (${res.status}).`);
@@ -172,15 +183,32 @@ export async function generateText(req: LlmRequest): Promise<LlmResult> {
   if (!env.geminiKey) {
     throw new ApiError(503, "llm_not_configured", "The server has no GEMINI_API_KEY configured.");
   }
-  for (const model of modelCandidates()) {
+  // Missing models (404) are skipped and the first one that exists is remembered. Overloaded models
+  // (5xx after retries) are skipped for this request only, so the preferred model is tried first again
+  // next time.
+  let overloaded = false;
+  const candidates = modelCandidates();
+  for (let i = 0; i < candidates.length; i++) {
+    const model = candidates[i];
+    const isLast = i === candidates.length - 1;
+    // Non-last models get half the remaining time (at most 50 s) and one retry, leaving room for fallbacks.
+    const left = (req.deadline ?? Date.now() + 100_000) - Date.now();
+    const deadline = isLast ? req.deadline : Date.now() + Math.min(50_000, Math.max(8_000, left / 2));
     try {
-      const result = await callModel(model, req);
-      workingModel = model;
+      const result = await callModel(model, { ...req, deadline }, isLast ? 3 : 2);
+      if (!overloaded) workingModel = model;
       return result;
     } catch (e) {
       if (e instanceof ModelNotFound) continue;
+      const slow = e instanceof ApiError && e.code === "llm_timeout";
+      if (e instanceof ModelOverloaded || (slow && !isLast)) {
+        if (slow) console.warn("[gemini] model too slow, trying the next one:", model);
+        overloaded = true;
+        continue;
+      }
       throw e;
     }
   }
+  if (overloaded) throw new ApiError(502, "llm_unavailable", "Gemini is temporarily unavailable. Try again shortly.");
   throw new ApiError(502, "llm_model_unavailable", "None of the configured Gemini models are available. Check GEMINI_MODEL.");
 }
