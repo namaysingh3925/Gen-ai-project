@@ -253,7 +253,7 @@ export function Generator() {
             Write the docs.
           </h1>
           <p className="lede reveal mt-7 max-w-[38rem]" style={stagger(3)}>
-            Paste a GitHub link. RepoScribe reads the repository, then Gemini drafts the README, an architecture guide with a diagram, an API reference, a contributing guide or a
+            Paste a GitHub link. MinRead reads the repository, then Gemini drafts the README, an architecture guide with a diagram, an API reference, a contributing guide or a
             changelog. The README is scored before and after.
           </p>
         </div>

@@ -4,7 +4,8 @@
  */
 import type { DocJob } from "./types";
 
-const KEY_STORE = "reposcribe.apiKey";
+const KEY_STORE = "minread.apiKey";
+const OLD_KEY_STORE = "reposcribe.apiKey"; // name before the site was renamed
 
 /** Job as returned by the API (owner id and origin are stripped, links are added). */
 export type JobView = Omit<DocJob, "keyId" | "origin"> & { links: { self: string; markdown: string } };
@@ -32,6 +33,11 @@ export class ApiClientError extends Error {
 
 export function getStoredKey(): string | null {
   try {
+    const old = localStorage.getItem(OLD_KEY_STORE);
+    if (old) {
+      if (!localStorage.getItem(KEY_STORE)) localStorage.setItem(KEY_STORE, old);
+      localStorage.removeItem(OLD_KEY_STORE);
+    }
     return localStorage.getItem(KEY_STORE);
   } catch {
     return null;

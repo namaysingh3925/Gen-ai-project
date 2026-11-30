@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * End-to-end smoke test for a running RepoScribe instance (local or deployed).
+ * End-to-end smoke test for a running MinRead instance (local or deployed).
  *
  *   BASE=http://127.0.0.1:3100 node scripts/e2e.mjs
  *   BASE=https://your-app.vercel.app REPO=https://github.com/octocat/Hello-World node scripts/e2e.mjs
@@ -78,7 +78,7 @@ if (LOCAL) {
 const sign = (secret, ts, body) => `v1=${createHmac("sha256", secret).update(`${ts}.${body}`).digest("hex")}`;
 
 try {
-  console.log(`\nRepoScribe e2e -> ${BASE}\nrepo: ${REPO}\n`);
+  console.log(`\nMinRead e2e -> ${BASE}\nrepo: ${REPO}\n`);
 
   // ---------- system ----------
   let r = await call("GET", "/api/v1/health");
@@ -193,8 +193,8 @@ try {
 
     r = await call("POST", `/api/v1/webhooks/${hook.id}/test`, { key });
     ok(r.status === 200 && r.json?.status === "success" && r.json?.responseStatus === 200, "POST /webhooks/{id}/test delivers a ping");
-    const ping = received.find((x) => x.headers["x-reposcribe-event"] === "ping");
-    ok(!!ping && ping.headers["x-reposcribe-signature"] === sign(hook.secret, ping.headers["x-reposcribe-timestamp"], ping.body), "receiver verifies the HMAC signature");
+    const ping = received.find((x) => x.headers["x-minread-event"] === "ping");
+    ok(!!ping && ping.headers["x-minread-signature"] === sign(hook.secret, ping.headers["x-minread-timestamp"], ping.body), "receiver verifies the HMAC signature");
     ok(JSON.parse(ping?.body ?? "{}").type === "ping" && /^evt_/.test(JSON.parse(ping?.body ?? "{}").id ?? ""), "payload is a JSON event envelope");
 
     // doc.completed fires after an async generation

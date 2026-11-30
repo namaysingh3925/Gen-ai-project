@@ -1,12 +1,12 @@
 /**
- * Outbound webhooks. Subscribers register an https URL + event list; RepoScribe POSTs a JSON
+ * Outbound webhooks. Subscribers register an https URL + event list; MinRead POSTs a JSON
  * envelope whenever something happens:
  *
  *   { "id": "evt_...", "type": "doc.completed", "apiVersion": "v1", "createdAt": "...", "data": {...} }
  *
  * Every delivery is signed so receivers can verify it came from us:
- *   X-RepoScribe-Timestamp: <unix seconds>
- *   X-RepoScribe-Signature: v1=<hex hmac-sha256(secret, `${timestamp}.${rawBody}`)>
+ *   X-MinRead-Timestamp: <unix seconds>
+ *   X-MinRead-Signature: v1=<hex hmac-sha256(secret, `${timestamp}.${rawBody}`)>
  * 2xx = success. 5xx / 429 / 408 / network errors are retried (3 attempts, backoff); other 4xx are not.
  * After 10 consecutive failed deliveries the webhook is disabled automatically.
  */
@@ -15,6 +15,13 @@ import { ApiError } from "./http";
 import { assertSafeWebhookUrl } from "./ssrf";
 import { kv } from "./store";
 import { WEBHOOK_EVENTS, type DocJob, type WebhookEvent } from "./types";
+
+const signedHeaders = (prefix: string, event: string, delivery: string, timestamp: number, signature: string) => ({
+  [`${prefix}-Event`]: event,
+  [`${prefix}-Delivery`]: delivery,
+  [`${prefix}-Timestamp`]: String(timestamp),
+  [`${prefix}-Signature`]: signature,
+});
 
 export const MAX_WEBHOOKS_PER_KEY = 5;
 const MAX_CONSECUTIVE_FAILURES = 10;
@@ -139,16 +146,16 @@ export async function deliver(rec: WebhookRecord, type: WebhookEvent, data: unkn
     try {
       await assertSafeWebhookUrl(rec.url); // re-validated on every attempt (DNS may have changed)
       const timestamp = Math.floor(Date.now() / 1000);
+      const signature = signPayload(rec.secret, timestamp, body);
       const res = await fetch(rec.url, {
         method: "POST",
         redirect: "manual", // never follow redirects: they could point at internal hosts
         headers: {
           "Content-Type": "application/json",
-          "User-Agent": "RepoScribe-Webhooks/1.0",
-          "X-RepoScribe-Event": type,
-          "X-RepoScribe-Delivery": eventId,
-          "X-RepoScribe-Timestamp": String(timestamp),
-          "X-RepoScribe-Signature": signPayload(rec.secret, timestamp, body),
+          "User-Agent": "MinRead-Webhooks/1.0",
+          ...signedHeaders("X-MinRead", type, eventId, timestamp, signature),
+          // Receivers set up before the site was renamed still read these.
+          ...signedHeaders("X-RepoScribe", type, eventId, timestamp, signature),
         },
         body,
         signal: AbortSignal.timeout(timeoutMs),

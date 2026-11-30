@@ -147,7 +147,7 @@ function KeySection({ origin }: { origin: string }) {
   }
 
   const shown = key ? (reveal ? key : (info?.keyPreview ?? "rsk_************")) : "No key stored in this browser";
-  const keyForDocs = reveal && key ? key : "$REPOSCRIBE_API_KEY";
+  const keyForDocs = reveal && key ? key : "$MINREAD_API_KEY";
   const used = info?.usage.generationsToday ?? 0;
   const limit = info?.limits.generationsPerDay ?? 1;
 
@@ -307,7 +307,7 @@ function WebhooksSection() {
       {error && <ErrorLine>{error}</ErrorLine>}
       <form onSubmit={create} className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row">
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/hooks/reposcribe" required className="field field-mono" aria-label="Webhook URL" />
+          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/hooks/minread" required className="field field-mono" aria-label="Webhook URL" />
           <button className="btn btn-primary" disabled={busy || !url.trim() || events.length === 0}>
             Add webhook
           </button>
@@ -417,10 +417,10 @@ function WebhooksSection() {
 
 // rawBody must be the exact request body string (don't re-serialise parsed JSON)
 function verify(secret, headers, rawBody) {
-  const ts = headers["x-reposcribe-timestamp"];
+  const ts = headers["x-minread-timestamp"];
   if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false; // replay protection
   const expected = "v1=" + createHmac("sha256", secret).update(ts + "." + rawBody).digest("hex");
-  const given = headers["x-reposcribe-signature"] ?? "";
+  const given = headers["x-minread-signature"] ?? "";
   return expected.length === given.length && timingSafeEqual(Buffer.from(expected), Buffer.from(given));
 }`}
           />
@@ -481,7 +481,7 @@ function SyncSection() {
   const toggle = (t: string) => setTypes((cur) => (cur.includes(t) ? (cur.length > 1 ? cur.filter((x) => x !== t) : cur) : [...cur, t]));
 
   return (
-    <Section eyebrow="Automation" title="Auto-sync on push" subtitle="GitHub calls RepoScribe on every push and the documents are regenerated automatically. Public repositories only.">
+    <Section eyebrow="Automation" title="Auto-sync on push" subtitle="GitHub calls MinRead on every push and the documents are regenerated automatically. Public repositories only.">
       {error && <ErrorLine>{error}</ErrorLine>}
       <form onSubmit={create} className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row">

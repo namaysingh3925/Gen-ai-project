@@ -5,30 +5,21 @@ import { useEffect, useRef } from "react";
 /**
  * Hero globe, rendered with WebGL after motion.dev's: a hollow sphere of fine gold particles with
  * a bright limb, a thick band of particles orbiting through it (spraying past the left edge) and a
- * halo of dust. Every few seconds the band's particles leave their orbit and regroup into text in
- * the middle of the globe ({#}, README.md, API.md, CHANGELOG), then fall back into the band.
- * A small share of particles are code and markdown characters. While documents are generated
- * the band spins faster and particles turn highlighter yellow in proportion to `progress`.
+ * halo of dust. A small share of particles are code and markdown characters. While documents are
+ * generated the band spins faster and particles turn highlighter yellow in proportion to `progress`.
  */
 
 const CODE_TOKENS = ["{", "}", "</>", "=>", "()", ";", "//", "[]", "fn", "&&", "0", "1"];
 const MD_TOKENS = ["#", "##", "-", "*", ">", "`", "[x]", "md"];
 const TOKENS = [...CODE_TOKENS, ...MD_TOKENS];
-const WORDS = ["{#}", "README.md", "API.md", "CHANGELOG"];
-
-const BAND_HOLD = 6.5; // seconds as a band before regrouping
-const TEXT_HOLD = 5; // seconds as text
-const MORPH_RATE = 1 / 1.9; // morph progress per second
 
 const VERT = `
 precision highp float;
 attribute vec3 a_pos;
 attribute vec4 a_data;   // kind (0 shell, 1 band, 2 dust), s1, s2, glyph index (-1 = dot)
-attribute vec3 a_target; // band particles: where they sit when the band becomes text
 uniform float u_time;
 uniform float u_flow;
 uniform float u_written;
-uniform float u_morph;
 uniform mat3 u_spin;
 uniform mat3 u_view;
 uniform vec2 u_res;
@@ -62,7 +53,6 @@ void main() {
   float size;
   float alpha;
   float bright = 1.0;
-  float textness = 0.0;
 
   if (kind < 0.5) {
     // Shell: a thin spherical skin with a slow ripple running through it.
@@ -81,24 +71,13 @@ void main() {
     float left = clamp(-sin(th), 0.0, 1.0);
     float r = r0 + s1 * s1 * s1 * 0.38 * left * left * smoothstep(0.75, 1.0, r0);
     float w = a_pos.y + 0.018 * sin(th * 4.0 + u_time * 1.1 + s1 * 6.2831);
-    vec3 bandP = u_view * vec3(sin(th) * r, w, cos(th) * r);
+    p = u_view * vec3(sin(th) * r, w, cos(th) * r);
     float twinkle = 0.75 + 0.25 * sin(u_time * (1.1 + 2.2 * s1) + s2 * 50.0);
     // Brightest on the left and centre, fading toward the right.
-    float side = mix(1.25, 0.45, smoothstep(-0.9, 1.05, bandP.x));
-    float bandAlpha = (0.42 + 0.5 * smoothstep(-1.0, 1.0, bandP.z)) * twinkle * side;
-
-    // Regroup into text: each particle leaves on its own schedule and swirls on the way.
-    float m = clamp((u_morph - s1 * 0.32) / 0.68, 0.0, 1.0);
-    m = m * m * (3.0 - 2.0 * m);
-    vec3 tp = a_target;
-    tp.xy += vec2(sin(u_time * 0.7 + s2 * 40.0), cos(u_time * 0.6 + s1 * 40.0)) * 0.005;
-    float swirl = sin(m * 3.14159);
-    vec3 off = vec3(cos(s2 * 6.2831 + u_time * 0.8), sin(s2 * 6.2831 + u_time * 0.8), 0.0) * swirl * 0.2;
-    p = mix(bandP, tp, m) + off;
-    alpha = mix(bandAlpha, 0.8 * twinkle, m);
-    size = mix(mix(0.85, 1.75, s1), mix(1.0, 1.9, s1), m);
-    bright = 1.25 + m * 0.2;
-    textness = m;
+    float side = mix(1.25, 0.45, smoothstep(-0.9, 1.05, p.x));
+    alpha = (0.42 + 0.5 * smoothstep(-1.0, 1.0, p.z)) * twinkle * side;
+    size = mix(0.85, 1.75, s1);
+    bright = 1.25;
   } else {
     // Dust: a halo drifting outward from the globe, fading in and out, then looping.
     float life = fract(u_time * (0.012 + 0.028 * s1) + s2);
@@ -117,17 +96,16 @@ void main() {
   if (dist > 0.001) sp += d / dist * push * 24.0;
   alpha += push * 0.2;
 
-  // Pale gold at the top left, rust at the bottom right; the band and text run warmer and brighter.
+  // Pale gold at the top left, rust at the bottom right; the band runs warmer and brighter.
   float g = ((sp.x - u_center.x) + (sp.y - u_center.y)) / (2.5 * u_radius) + 0.5;
   vec3 col = palette(g);
-  if (kind > 0.5 && kind < 1.5) col = mix(col, vec3(1.0, 0.86, 0.45), 0.5 + 0.3 * textness);
+  if (kind > 0.5 && kind < 1.5) col = mix(col, vec3(1.0, 0.86, 0.45), 0.5);
 
   // Progress: "written" particles turn highlighter yellow, code glyphs become markdown glyphs.
   float written = (kind < 1.5 && s2 < u_written) ? 1.0 : 0.0;
   col = mix(col, vec3(1.0, 0.88, 0.29), written * 0.85);
   bright += written * 0.25;
   if (written > 0.5 && glyph >= 0.0 && glyph < u_mdStart) glyph = u_mdStart + mod(glyph, u_mdCount);
-  if (textness > 0.5) glyph = -1.0; // glyphs would blur the text shapes
 
   if (glyph >= 0.0) {
     size = 7.0 + 3.0 * s1;
@@ -180,8 +158,6 @@ function prng(seed: number) {
 
 interface Particles {
   data: Float32Array;
-  shellN: number;
-  bandN: number;
   count: number;
 }
 
@@ -228,42 +204,7 @@ function makeParticles(small: boolean): Particles {
     const rad = 1.03 + rand() * rand() * 0.45;
     push((x / len) * rad, (y / len) * rad, (z / len) * rad, 2, rand(), rand(), rand() < 0.05 ? (rand() < 0.5 ? codeGlyph() : mdGlyph()) : -1);
   }
-  return { data, shellN, bandN, count };
-}
-
-/** Sample a word's filled pixels into `n` target positions in globe units (view space). */
-function textTargets(word: string, n: number, family: string, seed: number): Float32Array {
-  const W = 640;
-  const H = 200;
-  const c = document.createElement("canvas");
-  c.width = W;
-  c.height = H;
-  const g = c.getContext("2d", { willReadFrequently: true })!;
-  let px = 150;
-  g.font = `700 ${px}px ${family}`;
-  px = Math.min(px, (px * W * 0.92) / g.measureText(word).width);
-  g.font = `700 ${px}px ${family}`;
-  g.fillStyle = "#fff";
-  g.textAlign = "center";
-  g.textBaseline = "middle";
-  g.fillText(word, W / 2, H / 2 + px * 0.04);
-  const img = g.getImageData(0, 0, W, H).data;
-  const pts: number[] = [];
-  for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (img[(y * W + x) * 4 + 3] > 140) pts.push(x, y);
-
-  const out = new Float32Array(n * 3);
-  if (!pts.length) return out;
-  const { rand, gauss } = prng(seed);
-  const span = 1.3; // text width in globe radii
-  for (let i = 0; i < n; i++) {
-    const j = Math.floor(rand() * (pts.length / 2)) * 2;
-    // Most particles sit on the letters; a few hang around them as a soft glow.
-    const loose = rand() < 0.12 ? 0.05 : 0.004;
-    out[i * 3] = (pts[j] / W - 0.5) * span + gauss() * loose;
-    out[i * 3 + 1] = -(pts[j + 1] / H - 0.5) * span * (H / W) + gauss() * loose;
-    out[i * 3 + 2] = 0.42 + gauss() * 0.03;
-  }
-  return out;
+  return { data, count };
 }
 
 /* ----------------------------------- matrices ----------------------------------- */
@@ -357,19 +298,11 @@ export function ParticleGlobe({ progress = 0, busy = false, className }: Props) 
     gl.enableVertexAttribArray(aData);
     gl.vertexAttribPointer(aData, 4, gl.FLOAT, false, 28, 12);
 
-    const targetBuf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, targetBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(parts.count * 3), gl.DYNAMIC_DRAW);
-    const aTarget = gl.getAttribLocation(program, "a_target");
-    gl.enableVertexAttribArray(aTarget);
-    gl.vertexAttribPointer(aTarget, 3, gl.FLOAT, false, 12, 0);
-
     const u = (name: string) => gl.getUniformLocation(program, name);
     const U = {
       time: u("u_time"),
       flow: u("u_flow"),
       written: u("u_written"),
-      morph: u("u_morph"),
       spin: u("u_spin"),
       view: u("u_view"),
       res: u("u_res"),
@@ -402,11 +335,6 @@ export function ParticleGlobe({ progress = 0, busy = false, className }: Props) 
     };
     uploadAtlas();
 
-    const setWord = (i: number) => {
-      gl.bindBuffer(gl.ARRAY_BUFFER, targetBuf);
-      gl.bufferSubData(gl.ARRAY_BUFFER, parts.shellN * 12, textTargets(WORDS[i], parts.bandN, family(), 101 + i));
-    };
-
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE); // additive: overlapping particles glow
@@ -417,10 +345,6 @@ export function ParticleGlobe({ progress = 0, busy = false, className }: Props) 
     let flow = reduce ? 1.2 : 0;
     let rotY = 0.4;
     let written = live.current.progress;
-    let morph = 0;
-    let showingText = false;
-    let phaseT = BAND_HOLD - 3; // first regroup about 3 s after load
-    let word = 0;
     let yaw = 0;
     let yawTarget = 0;
     let pitch = 0;
@@ -449,7 +373,6 @@ export function ParticleGlobe({ progress = 0, busy = false, className }: Props) 
       gl.uniform1f(U.time, time);
       gl.uniform1f(U.flow, flow);
       gl.uniform1f(U.written, written);
-      gl.uniform1f(U.morph, morph);
       gl.uniformMatrix3fv(U.spin, false, columnMajor(spin));
       gl.uniformMatrix3fv(U.view, false, columnMajor(view));
       gl.uniform2f(U.res, w, h);
@@ -473,22 +396,6 @@ export function ParticleGlobe({ progress = 0, busy = false, className }: Props) 
       written += (target - written) * Math.min(1, dt * 2);
       yaw += (yawTarget - yaw) * Math.min(1, dt * 2.5);
       pitch += (pitchTarget - pitch) * Math.min(1, dt * 2.5);
-
-      // Band <-> text cycle. While generating, stay a band (it spins faster instead).
-      phaseT += dt;
-      if (b) {
-        showingText = false;
-        phaseT = 0;
-      } else if (!showingText && phaseT > BAND_HOLD && morph <= 0) {
-        setWord(word);
-        showingText = true;
-        phaseT = 0;
-      } else if (showingText && phaseT > TEXT_HOLD) {
-        showingText = false;
-        phaseT = 0;
-        word = (word + 1) % WORDS.length;
-      }
-      morph = Math.max(0, Math.min(1, morph + (showingText ? 1 : -1) * MORPH_RATE * dt));
 
       draw();
       if (onScreen && !document.hidden) raf = requestAnimationFrame(frame);
@@ -552,7 +459,6 @@ export function ParticleGlobe({ progress = 0, busy = false, className }: Props) 
       document.documentElement.removeEventListener("pointerleave", onLeave);
       document.removeEventListener("visibilitychange", onVisibility);
       gl.deleteBuffer(buf);
-      gl.deleteBuffer(targetBuf);
       gl.deleteTexture(tex);
       gl.deleteProgram(program);
     };

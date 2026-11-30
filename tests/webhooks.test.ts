@@ -66,11 +66,13 @@ describe("delivery", () => {
 
       const { headers, body } = seen!;
       expect(headers["content-type"]).toBe("application/json");
-      expect(headers["x-reposcribe-event"]).toBe("doc.completed");
+      expect(headers["x-minread-event"]).toBe("doc.completed");
+      // Receivers set up before the rename keep working: the old header names carry the same values.
+      for (const h of ["event", "delivery", "timestamp", "signature"]) expect(headers[`x-reposcribe-${h}`]).toBe(headers[`x-minread-${h}`]);
       const parsed = JSON.parse(body);
       expect(parsed).toMatchObject({ type: "doc.completed", apiVersion: "v1", data: { id: "doc_1" } });
       expect(parsed.id).toMatch(/^evt_/);
-      expect(verifySignature(hook.secret, String(headers["x-reposcribe-signature"]), String(headers["x-reposcribe-timestamp"]), body)).toBe(true);
+      expect(verifySignature(hook.secret, String(headers["x-minread-signature"]), String(headers["x-minread-timestamp"]), body)).toBe(true);
     } finally {
       await srv.close();
     }

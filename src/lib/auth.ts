@@ -90,7 +90,7 @@ export function extractToken(req: Request): string | null {
   return req.headers.get("x-api-key")?.trim() ?? null;
 }
 
-const WWW_AUTH = { "WWW-Authenticate": 'Bearer realm="reposcribe"' };
+const WWW_AUTH = { "WWW-Authenticate": 'Bearer realm="minread"' };
 
 /**
  * Authenticate a request, enforce the required scope and the per-key rate limit.

@@ -1,8 +1,8 @@
-# RepoScribe
+# MinRead
 
 GitHub repository documentation generator powered by the Google Gemini API.
 
-RepoScribe analyzes GitHub repositories and automatically generates comprehensive documentation sets including README.md, ARCHITECTURE.md with Mermaid diagrams, API.md, CONTRIBUTING.md, and CHANGELOG.md. It provides deterministic codebase analysis, automated README health scoring before and after generation, content-addressed caching, an OpenAPI-compliant REST API with API key authentication, incoming GitHub push auto-sync webhooks, and signed outbound webhooks.
+MinRead analyzes GitHub repositories and automatically generates comprehensive documentation sets including README.md, ARCHITECTURE.md with Mermaid diagrams, API.md, CONTRIBUTING.md, and CHANGELOG.md. It provides deterministic codebase analysis, automated README health scoring before and after generation, content-addressed caching, an OpenAPI-compliant REST API with API key authentication, incoming GitHub push auto-sync webhooks, and signed outbound webhooks.
 
 ---
 
@@ -34,7 +34,7 @@ RepoScribe analyzes GitHub repositories and automatically generates comprehensiv
 
 ## Overview
 
-RepoScribe inspects public or private GitHub repositories, extracts dependency structures, entry points, routes, and source files, and produces documentation adhering to configurable styles and languages. 
+MinRead inspects public or private GitHub repositories, extracts dependency structures, entry points, routes, and source files, and produces documentation adhering to configurable styles and languages. 
 
 Key capabilities:
 - Five document types: README, Architecture, API Reference, Contributing Guidelines, Changelog.
@@ -251,8 +251,8 @@ Subscribers can receive real-time webhook notifications for project events:
 - Supported events: `doc.completed`, `doc.failed`, `sync.triggered`, `ping`.
 - SSRF Security: Destination URLs are validated against private IP ranges, loopback addresses, link-local addresses, and cloud provider metadata endpoints (169.254.169.254).
 - Payloads are signed with HMAC-SHA256:
-  - Header `X-RepoScribe-Timestamp`: Unix epoch timestamp in seconds.
-  - Header `X-RepoScribe-Signature`: `v1=<hex_hmac_sha256>`.
+  - Header `X-MinRead-Timestamp`: Unix epoch timestamp in seconds.
+  - Header `X-MinRead-Signature`: `v1=<hex_hmac_sha256>`.
   - Signature message: `${timestamp}.${rawJsonBody}`.
 - Delivery attempts retry on 5xx errors and network timeouts up to 3 times with exponential backoff (0s, 1s, 4s).
 - Webhooks with 10 consecutive delivery failures are automatically disabled.
@@ -323,8 +323,8 @@ All API responses use JSON envelopes. Errors return structured objects containin
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/your-username/reposcribe.git
-cd reposcribe
+git clone https://github.com/your-username/minread.git
+cd minread
 ```
 
 2. Install dependencies:

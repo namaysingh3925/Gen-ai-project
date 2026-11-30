@@ -80,7 +80,7 @@ function ghHeaders(token?: string, accept = "application/vnd.github+json"): Head
   const h: Record<string, string> = {
     Accept: accept,
     "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": "RepoScribe/1.0",
+    "User-Agent": "MinRead/1.0",
   };
   if (token) h.Authorization = `Bearer ${token}`;
   return h;
@@ -206,7 +206,7 @@ export async function fetchRawFile(
   let res: Response;
   try {
     res = await fetch(url, {
-      headers: { "User-Agent": "RepoScribe/1.0", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { "User-Agent": "MinRead/1.0", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     });

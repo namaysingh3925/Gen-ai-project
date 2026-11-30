@@ -25,7 +25,7 @@ export const POST = route(async (c) => {
   const body = await readJson(c.req, schema);
   const rec = await createWebhook(key.id, body);
   return json(
-    { ...publicWebhook(rec), secret: rec.secret, note: "Store the secret now - it is only shown once. Use it to verify X-RepoScribe-Signature." },
+    { ...publicWebhook(rec), secret: rec.secret, note: "Store the secret now - it is only shown once. Use it to verify X-MinRead-Signature." },
     201,
     { Location: `${c.origin}/api/v1/webhooks/${rec.id}` },
   );

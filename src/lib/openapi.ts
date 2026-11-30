@@ -54,7 +54,7 @@ export function buildOpenApi(origin: string): Json {
   return {
     openapi: "3.1.0",
     info: {
-      title: "RepoScribe API",
+      title: "MinRead API",
       version: APP_VERSION,
       summary: "GitHub Repository Documentation Generator powered by Gemini.",
       description: [
@@ -68,8 +68,8 @@ export function buildOpenApi(origin: string): Json {
         'Every error uses the same envelope: `{ "error": { "code": "...", "message": "...", "details": ... }, "requestId": "req_..." }` with a meaningful HTTP status. Every response carries `X-Request-Id`.',
         "",
         "## Webhooks",
-        "Register an HTTPS endpoint with `POST /api/v1/webhooks` to be notified when documents finish. Deliveries are JSON, signed with HMAC-SHA256 (`X-RepoScribe-Signature: v1=<hex>` over `<timestamp>.<raw body>`, key = your `whsec_` secret), and retried on 5xx/429/network errors.",
-        "Verify with: `hex(hmac_sha256(secret, X-RepoScribe-Timestamp + '.' + rawBody)) == signature` and reject timestamps older than 5 minutes.",
+        "Register an HTTPS endpoint with `POST /api/v1/webhooks` to be notified when documents finish. Deliveries are JSON, signed with HMAC-SHA256 (`X-MinRead-Signature: v1=<hex>` over `<timestamp>.<raw body>`, key = your `whsec_` secret), and retried on 5xx/429/network errors.",
+        "Verify with: `hex(hmac_sha256(secret, X-MinRead-Timestamp + '.' + rawBody)) == signature` and reject timestamps older than 5 minutes.",
         "",
         "## Auto-sync",
         "`POST /api/v1/sync` returns a payload URL + secret to paste into a GitHub repository webhook (push event). Each push regenerates the docs.",
@@ -198,7 +198,7 @@ export function buildOpenApi(origin: string): Json {
           tags: ["Webhooks"],
           summary: "Register a webhook",
           description: "HTTPS only; private/loopback targets are rejected (SSRF guard). The signing `secret` is returned once.",
-          requestBody: body(ref("WebhookCreateRequest"), { url: "https://example.com/hooks/reposcribe", events: ["doc.completed", "doc.failed"] }),
+          requestBody: body(ref("WebhookCreateRequest"), { url: "https://example.com/hooks/minread", events: ["doc.completed", "doc.failed"] }),
           responses: { "201": ok("Webhook created", ref("WebhookCreated")), ...errs(401, 403, 409, 422) },
         },
       },

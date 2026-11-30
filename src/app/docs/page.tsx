@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SwaggerUI } from "@/components/SwaggerUI";
 
-export const metadata: Metadata = { title: "API Docs - RepoScribe" };
+export const metadata: Metadata = { title: "API Docs - MinRead" };
 
 const STEPS = [
   { title: "Get a key", body: <>Open the <Link href="/developers" className="text-paper underline decoration-highlighter underline-offset-4 hover:text-highlighter">Developers</Link> page and copy your key.</> },

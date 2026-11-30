@@ -10,7 +10,7 @@ const mona = Mona_Sans({ subsets: ["latin"], axes: ["wdth"], variable: "--font-m
 const martian = Martian_Mono({ subsets: ["latin"], axes: ["wdth"], variable: "--font-martian", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "RepoScribe - GitHub Repository Documentation Generator",
+  title: "MinRead - GitHub Repository Documentation Generator",
   description:
     "Turn any GitHub repository into a polished README, architecture guide, API reference and changelog with Gemini. Includes a documented REST API, API keys and signed webhooks.",
 };
@@ -26,7 +26,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <footer>
           <div className="hatch-band" aria-hidden />
           <div className="shell flex flex-col gap-2 py-7 sm:flex-row sm:items-center sm:justify-between">
-            <p className="label">RepoScribe &middot; GenAI Applications CIA-P</p>
+            <p className="label">MinRead &middot; GenAI Applications CIA-P</p>
             <p className="label">Drafted by Gemini. Review before you publish.</p>
           </div>
         </footer>

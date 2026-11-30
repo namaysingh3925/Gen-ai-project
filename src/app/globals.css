@@ -2,7 +2,7 @@
 @plugin "@tailwindcss/typography";
 
 /* ---------------------------------------------------------------------------
-   RepoScribe design tokens
+   MinRead design tokens
    carbon/panel/raised  surfaces, darkest to lightest
    rule                 hairlines between everything
    paper/graphite       text, primary and secondary
@@ -235,6 +235,38 @@ body {
     font-family: var(--font-mono);
     font-size: 0.8125rem;
     font-variation-settings: "wdth" 92;
+  }
+
+  /* ---------- account ---------- */
+  .auth-field {
+    height: 3rem;
+    padding: 0 1.125rem;
+    background: var(--carbon);
+    border-color: var(--rule-strong);
+    font-size: 1rem; /* below 16px, iOS zooms the page when a field gets focus */
+  }
+  .auth-field[aria-invalid="true"]:not(:focus) {
+    border-color: var(--removed);
+  }
+  .auth-cta {
+    height: 3rem;
+    padding: 0 1.125rem;
+    font-size: 0.6875rem;
+  }
+  .nav-btn {
+    padding: 0.6rem 0.5rem;
+    font-size: 0.625rem;
+    letter-spacing: 0.04em;
+  }
+  .nav-btn.btn-ghost {
+    color: var(--paper);
+  }
+  @media (min-width: 640px) {
+    .nav-btn {
+      padding: 0.7rem 1rem;
+      font-size: 0.6875rem;
+      letter-spacing: 0.09em;
+    }
   }
 
   /* ---------- surfaces ---------- */

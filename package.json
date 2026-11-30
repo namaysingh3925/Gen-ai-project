@@ -1,5 +1,5 @@
 {
-  "name": "reposcribe",
+  "name": "minread",
   "version": "1.0.0",
   "private": true,
   "description": "GitHub Repository Documentation Generator powered by the Gemini API",

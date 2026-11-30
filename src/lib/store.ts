@@ -2,7 +2,7 @@
  * Tiny key-value abstraction with two backends:
  *  - Upstash Redis over its REST API (production / Vercel) - plain `fetch`, no SDK.
  *  - A local in-memory map persisted to `.data/store.json` (development only).
- * Values are JSON-encoded. Only the operations RepoScribe needs are exposed.
+ * Values are JSON-encoded. Only the operations MinRead needs are exposed.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
