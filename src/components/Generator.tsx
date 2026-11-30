@@ -323,7 +323,8 @@ export function Generator() {
             <div className="segmented">
               {STYLES.map((s) => (
                 <label key={s}>
-                  <input type="radio" name="style" value={s} checked={style === s} onChange={() => setStyle(s)} className="sr-only" />
+                  {/* Not name="style": it would shadow form.style and crash React when the page is opened by a link. */}
+                  <input type="radio" name="doc-style" value={s} checked={style === s} onChange={() => setStyle(s)} className="sr-only" />
                   {STYLE_LABEL[s]}
                 </label>
               ))}
