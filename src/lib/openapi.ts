@@ -3,7 +3,8 @@
  * Keep it in sync with the route handlers under src/app/api/v1.
  */
 import { APP_VERSION, env } from "./env";
-import { ALL_SCOPES, DOC_TYPES, STYLES, WEBHOOK_EVENTS } from "./types";
+import { ALL_SCOPES, DOC_TYPES, REPORT_FORMATS, STYLES, WEBHOOK_EVENTS } from "./types";
+import { MAX_ZIP_BYTES } from "./zip-rules";
 
 type Json = Record<string, unknown>;
 
@@ -20,7 +21,8 @@ const errorText: Record<number, string> = {
   403: "The key lacks the required scope, or the repository is private and no GitHub token was supplied.",
   404: "Resource not found (or not owned by this API key).",
   409: "Conflict with the current state (limit reached, document not ready).",
-  413: "Request body larger than 1 MB.",
+  413: "The request body or the uploaded ZIP is too large.",
+  415: "Wrong Content-Type.",
   422: "Validation error - see `error.details`.",
   429: "Rate limited or daily quota exhausted. Honour the `Retry-After` header.",
   502: "Upstream failure (GitHub or Gemini).",
@@ -36,6 +38,12 @@ const githubTokenHeader: Json = {
   required: false,
   description: "Optional GitHub token for PRIVATE repositories. Used for this request only - never stored or logged.",
   schema: { type: "string" },
+};
+
+const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const reportFiles: Json = {
+  "application/pdf": { schema: { type: "string", format: "binary" } },
+  [DOCX]: { schema: { type: "string", format: "binary" } },
 };
 
 const docExample = {
@@ -56,9 +64,9 @@ export function buildOpenApi(origin: string): Json {
     info: {
       title: "MinRead API",
       version: APP_VERSION,
-      summary: "GitHub Repository Documentation Generator powered by Gemini.",
+      summary: "Documentation generator for GitHub repositories and project ZIPs, powered by Gemini.",
       description: [
-        "Generate READMEs, architecture docs, API references, contributing guides and changelogs from any GitHub repository.",
+        "Generate READMEs, architecture docs, API references, contributing guides and changelogs from any GitHub repository or uploaded project ZIP, and export them as JSON, Markdown, PDF or Word.",
         "",
         "## Authentication",
         "Create a key with `POST /api/v1/keys`, then send it on every request as `Authorization: Bearer rsk_...` (or `X-API-Key`).",
@@ -156,6 +164,43 @@ export function buildOpenApi(origin: string): Json {
           },
         },
       },
+      "/api/v1/generate/upload": {
+        post: {
+          tags: ["Documentation"],
+          summary: "Generate documentation for a project ZIP",
+          description: [
+            `Upload a project as a ZIP of at most ${MAX_ZIP_BYTES / 1_000_000} MB (leave out \`node_modules\`, build output and media). Same behaviour as \`POST /api/v1/generate\`: 201 with the finished documents, or 202 with \`async=true\`.`,
+            "",
+            "The archive is read in memory and discarded; only the generated documents are stored. Dependencies, binaries and files that may hold secrets (such as `.env`) are ignored, and credentials found in source code are hidden before anything is sent to Gemini.",
+            "",
+            "`changelog` needs commit history, so it is skipped for a ZIP.",
+          ].join("\n"),
+          requestBody: {
+            required: true,
+            content: {
+              "multipart/form-data": {
+                schema: {
+                  type: "object",
+                  required: ["file"],
+                  properties: {
+                    file: { type: "string", format: "binary", description: "The project ZIP." },
+                    types: { type: "string", default: "readme", description: `Comma separated: ${DOC_TYPES.filter((t) => t !== "changelog").join(", ")}.` },
+                    style: { enum: [...STYLES], default: "standard" },
+                    language: { type: "string", default: "English" },
+                    name: { type: "string", maxLength: 120, description: "Project name. Defaults to the folder inside the ZIP, then the file name." },
+                    async: { enum: ["true", "false"], default: "false" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "201": { description: "Documents generated", headers: { Location: { schema: { type: "string" } } }, content: { "application/json": { schema: ref("DocumentSet") } } },
+            "202": { description: "Accepted - generation continues in the background", headers: { Location: { schema: { type: "string" } } }, content: { "application/json": { schema: ref("DocumentSet") } } },
+            ...errs(400, 401, 403, 413, 415, 422, 429, 502, 503),
+          },
+        },
+      },
       "/api/v1/docs": {
         get: {
           tags: ["Documentation"],
@@ -168,19 +213,30 @@ export function buildOpenApi(origin: string): Json {
         get: {
           tags: ["Documentation"],
           summary: "Get / export a document set",
-          description: "`format=json` (default) returns the full object; `format=markdown` exports raw Markdown (optionally one `type`). Add `download=1` for an attachment.",
+          description:
+            "`format=json` (default) returns the full object, `markdown` the raw Markdown, `pdf` and `docx` a report with a cover and contents. Add `type` to export a single document and `download=1` for an attachment (Word files always are). Reports made this way print the source of Mermaid diagrams; use the export endpoint to include pictures.",
           parameters: [
             idParam("id", "Document set id (doc_...)"),
-            { name: "format", in: "query", schema: { enum: ["json", "markdown"], default: "json" } },
-            { name: "type", in: "query", description: "Single document to export (markdown format).", schema: { enum: [...DOC_TYPES] } },
+            { name: "format", in: "query", schema: { enum: ["json", "markdown", ...REPORT_FORMATS], default: "json" } },
+            { name: "type", in: "query", description: "Single document to export (every format but json).", schema: { enum: [...DOC_TYPES] } },
             { name: "download", in: "query", schema: { enum: ["0", "1"] } },
           ],
           responses: {
-            "200": { description: "The document set", content: { "application/json": { schema: ref("DocumentSet") }, "text/markdown": { schema: { type: "string" } } } },
-            ...errs(400, 401, 403, 404, 409, 429),
+            "200": { description: "The document set", content: { "application/json": { schema: ref("DocumentSet") }, "text/markdown": { schema: { type: "string" } }, ...reportFiles } },
+            ...errs(400, 401, 403, 404, 409, 422, 429),
           },
         },
         delete: { tags: ["Documentation"], summary: "Delete a document set", parameters: [idParam("id", "Document set id")], responses: { "204": { description: "Deleted" }, ...errs(401, 403, 404) } },
+      },
+      "/api/v1/docs/{id}/export": {
+        post: {
+          tags: ["Documentation"],
+          summary: "Export a PDF or Word report with diagrams",
+          description: "Returns the file. Each entry of `diagrams` replaces the Mermaid block with the same source by a picture (base64 JPEG), because drawing Mermaid needs a browser. A PDF in a script it has no font for answers 422 `pdf_script_unsupported`; Word has no such limit.",
+          parameters: [idParam("id", "Document set id (doc_...)")],
+          requestBody: body(ref("ExportRequest"), { format: "pdf", type: "architecture" }),
+          responses: { "200": { description: "The report", headers: { "Content-Disposition": { schema: { type: "string" } } }, content: reportFiles }, ...errs(400, 401, 403, 404, 409, 413, 422, 429) },
+        },
       },
       "/api/v1/docs/{id}/refine": {
         post: {
@@ -303,6 +359,14 @@ export function buildOpenApi(origin: string): Json {
             async: { type: "boolean", default: false },
           },
         },
+        ExportRequest: {
+          type: "object", required: ["format"],
+          properties: {
+            format: { enum: [...REPORT_FORMATS] },
+            type: { enum: [...DOC_TYPES], description: "Export a single document instead of the whole report." },
+            diagrams: { type: "array", maxItems: 8, items: { type: "object", required: ["source", "jpeg"], properties: { source: { type: "string" }, jpeg: { type: "string", format: "byte" } } } },
+          },
+        },
         RefineRequest: {
           type: "object", required: ["type", "instruction"],
           properties: { type: { enum: [...DOC_TYPES] }, instruction: { type: "string", minLength: 3, maxLength: 500 } },
@@ -334,7 +398,7 @@ export function buildOpenApi(origin: string): Json {
           type: "object",
           properties: {
             object: { const: "document_set" }, id: { type: "string" }, status: { enum: ["queued", "running", "completed", "failed"] },
-            source: { enum: ["api", "sync"] }, repo: { type: "object" }, options: { type: "object" },
+            source: { enum: ["api", "sync", "upload"] }, repo: { type: "object", description: "`url` and `branch` are null for ZIP uploads." }, options: { type: "object" },
             progress: { type: "object", properties: { step: { type: "string" }, completed: { type: "integer" }, total: { type: "integer" } } },
             documents: { type: "object", additionalProperties: { type: "object", properties: { markdown: { type: "string" }, model: { type: "string" }, promptTokens: { type: "integer" }, outputTokens: { type: "integer" }, generatedAt: { type: "string" }, revisions: { type: "integer" } } } },
             analysis: { oneOf: [ref("Analysis"), { type: "null" }] },
@@ -344,7 +408,7 @@ export function buildOpenApi(origin: string): Json {
             cached: { type: "boolean" },
             usage: { type: "object", properties: { promptTokens: { type: "integer" }, outputTokens: { type: "integer" }, durationMs: { type: "integer" } } },
             createdAt: { type: "string", format: "date-time" }, updatedAt: { type: "string", format: "date-time" }, completedAt: { type: ["string", "null"], format: "date-time" },
-            links: { type: "object", properties: { self: { type: "string" }, markdown: { type: "string" } } },
+            links: { type: "object", properties: { self: { type: "string" }, markdown: { type: "string" }, pdf: { type: "string" }, docx: { type: "string" } } },
           },
         },
         DocumentSetSummary: {

@@ -1,10 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { api, ApiClientError, describeError, downloadText, type JobSummary, type JobView } from "@/lib/client";
+import { api, ApiClientError, describeError, type JobSummary, type JobView } from "@/lib/client";
 import { DOC_TYPES, STYLES, type DocType, type Style } from "@/lib/types";
-import { ParticleGlobe } from "./ParticleGlobe";
+import type { PreparedZip } from "@/lib/zip-client";
 import { Markdown } from "./Markdown";
+import { ParticleGlobe } from "./ParticleGlobe";
+import { ReportBar } from "./ReportBar";
+import { ZipDrop } from "./ZipDrop";
 
 const TYPE_META: Record<DocType, { file: string; blurb: string }> = {
   readme: { file: "README.md", blurb: "Overview, install, usage" },
@@ -91,8 +94,10 @@ function Progress({ job, pct }: { job: JobView; pct: number }) {
 }
 
 export function Generator() {
+  const [source, setSource] = useState<"github" | "zip">("github");
   const [repoUrl, setRepoUrl] = useState("");
-  const [types, setTypes] = useState<DocType[]>(["readme", "architecture"]);
+  const [zip, setZip] = useState<PreparedZip | null>(null);
+  const [picked, setTypes] = useState<DocType[]>(["readme", "architecture"]);
   const [style, setStyle] = useState<Style>("standard");
   const [language, setLanguage] = useState("English");
   const [token, setToken] = useState("");
@@ -154,20 +159,22 @@ export function Generator() {
     throw new Error("Timed out waiting for the document set.");
   }, []);
 
+  // A changelog is written from commits, and a ZIP has none. The choice is kept for switching back.
+  const available = (t: DocType) => source === "github" || t !== "changelog";
+  const types = picked.filter(available);
+  const ready = types.length > 0 && (source === "github" ? repoUrl.trim() !== "" : zip !== null);
+
   const firstDoc = (j: JobView): DocType => DOC_TYPES.find((t) => j.documents[t]) ?? "readme";
 
   async function generate(e?: FormEvent) {
     e?.preventDefault();
-    if (!repoUrl.trim() || !types.length || busy) return;
+    if (!ready || busy) return;
     setBusy(true);
     setError(null);
     setJob(null);
     try {
-      const created = await api<JobView>("/api/v1/generate", {
-        method: "POST",
-        json: { repoUrl: repoUrl.trim(), types, style, language: language.trim() || "English", async: true },
-        githubToken: token,
-      });
+      const options = { types, style, language: language.trim() || "English" };
+      const created = source === "zip" && zip ? await upload(zip, options) : await api<JobView>("/api/v1/generate", { method: "POST", json: { repoUrl: repoUrl.trim(), ...options, async: true }, githubToken: token });
       setJob(created);
       const done = await poll(created.id);
       if (done.status === "failed") setError(done.error?.message ?? "Generation failed.");
@@ -182,6 +189,17 @@ export function Generator() {
     } finally {
       if (alive.current) setBusy(false);
     }
+  }
+
+  function upload(project: PreparedZip, options: { types: DocType[]; style: Style; language: string }) {
+    const form = new FormData();
+    form.set("file", project.file);
+    form.set("name", project.name);
+    form.set("types", options.types.join(","));
+    form.set("style", options.style);
+    form.set("language", options.language);
+    form.set("async", "true");
+    return api<JobView>("/api/v1/generate/upload", { method: "POST", form });
   }
 
   async function openFromHistory(id: string) {
@@ -212,7 +230,7 @@ export function Generator() {
   }
 
   const toggleType = (t: DocType) =>
-    setTypes((cur) => (cur.includes(t) ? (cur.length > 1 ? cur.filter((x) => x !== t) : cur) : [...cur, t]));
+    setTypes((cur) => (cur.includes(t) ? (types.length > 1 ? cur.filter((x) => x !== t) : cur) : [...cur, t]));
 
   const docs = job ? DOC_TYPES.filter((t) => job.documents[t]) : [];
   const activeTab: DocType = docs.includes(tab) ? tab : (docs[0] ?? "readme");
@@ -230,7 +248,7 @@ export function Generator() {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      setError("Clipboard access was denied. Use Download instead.");
+      setError("Clipboard access was denied. Download the Markdown instead.");
     }
   }
 
@@ -245,7 +263,7 @@ export function Generator() {
         </div>
         <div className="column relative -mt-24 sm:-mt-36">
           <p className="label reveal" style={stagger(1)}>
-            GitHub repository <span className="text-highlighter">&rarr;</span> Markdown docs
+            GitHub or ZIP <span className="text-highlighter">&rarr;</span> PDF, Word, Markdown
           </p>
           <h1 className="display reveal mt-5 text-[clamp(2.75rem,8.5vw,5.25rem)]" style={stagger(2)}>
             Read the code.
@@ -253,15 +271,31 @@ export function Generator() {
             Write the docs.
           </h1>
           <p className="lede reveal mt-7 max-w-[38rem]" style={stagger(3)}>
-            Paste a GitHub link. MinRead reads the repository, then Gemini drafts the README, an architecture guide with a diagram, an API reference, a contributing guide or a
-            changelog. The README is scored before and after.
+            Paste a GitHub link or upload your project as a ZIP. MinRead reads the code, then Gemini drafts the README, an architecture guide with a diagram, an API reference, a contributing guide or a
+            changelog. Download the result as a PDF, a Word document or Markdown.
           </p>
         </div>
       </section>
 
       {/* ------------------------------ form ------------------------------ */}
       <form onSubmit={generate} className="column reveal mt-14 space-y-9" style={stagger(4)}>
-        <div>
+        <fieldset aria-labelledby="source-label">
+          <span id="source-label" className="label mb-2 block">
+            Project
+          </span>
+          <div className="segmented sm:grid-cols-2">
+            {(["github", "zip"] as const).map((s) => (
+              <label key={s}>
+                <input type="radio" name="project-source" value={s} checked={source === s} onChange={() => setSource(s)} disabled={busy} className="sr-only" />
+                {s === "github" ? "GitHub repository" : "Upload ZIP"}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        {source === "zip" && <ZipDrop zip={zip} onChange={setZip} disabled={busy} />}
+
+        <div hidden={source !== "github"}>
           <label htmlFor="repo" className="label mb-2 block">
             Repository
           </label>
@@ -272,7 +306,7 @@ export function Generator() {
             placeholder="https://github.com/owner/repo"
             autoComplete="off"
             spellCheck={false}
-            required
+            required={source === "github"}
             className="field field-mono py-4 text-[0.875rem]"
           />
           <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -301,13 +335,13 @@ export function Generator() {
           </div>
           <div className="cell-grid cell-grid-3">
             {DOC_TYPES.map((t) => (
-              <button key={t} type="button" role="checkbox" aria-checked={types.includes(t)} onClick={() => toggleType(t)} className="cell">
+              <button key={t} type="button" role="checkbox" aria-checked={types.includes(t)} disabled={!available(t)} onClick={() => toggleType(t)} className="cell disabled:cursor-not-allowed disabled:opacity-45">
                 <Check />
                 <span className="min-w-0">
                   <span className="block font-mono text-[0.75rem] text-paper" style={{ fontVariationSettings: '"wdth" 92' }}>
                     {TYPE_META[t].file}
                   </span>
-                  <span className="mt-1 block text-[0.8rem] text-graphite">{TYPE_META[t].blurb}</span>
+                  <span className="mt-1 block text-[0.8rem] text-graphite">{available(t) ? TYPE_META[t].blurb : "Needs Git history"}</span>
                 </span>
               </button>
             ))}
@@ -343,7 +377,7 @@ export function Generator() {
           </div>
         </div>
 
-        <details className="group border-t border-rule pt-5">
+        <details hidden={source !== "github"} className="group border-t border-rule pt-5">
           <summary className="label flex w-fit cursor-pointer list-none items-center gap-2.5 transition-colors hover:text-paper [&::-webkit-details-marker]:hidden">
             <span aria-hidden className="text-highlighter transition-transform duration-200 group-open:rotate-45">
               +
@@ -364,7 +398,7 @@ export function Generator() {
           </div>
         </details>
 
-        <button type="submit" className="cta" data-busy={busy} disabled={busy}>
+        <button type="submit" className="cta" data-busy={busy} disabled={busy || types.length === 0 || (source === "zip" && !zip)}>
           <span className="min-w-0 truncate">{busy ? (job?.progress.step ?? "Starting") : `Generate ${types.length} document${types.length > 1 ? "s" : ""}`}</span>
           <span className="cta-arrow" aria-hidden>
             &rarr;
@@ -392,16 +426,21 @@ export function Generator() {
           <header className="reveal space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <span className="label mr-1">Result</span>
+              {job.source === "upload" && <span className="tag">ZIP upload</span>}
               {job.cached && <span className="tag">Served from cache</span>}
               {job.warnings.length > 0 && <span className="tag">Partial</span>}
             </div>
             <h2 className="heading text-[clamp(1.9rem,5vw,2.75rem)]">
-              <a href={job.repo.url} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-highlighter">
-                {job.repo.fullName}
-                <span aria-hidden className="ml-2 text-[0.6em] text-graphite">
-                  &#8599;
-                </span>
-              </a>
+              {job.repo.url ? (
+                <a href={job.repo.url} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-highlighter">
+                  {job.repo.fullName}
+                  <span aria-hidden className="ml-2 text-[0.6em] text-graphite">
+                    &#8599;
+                  </span>
+                </a>
+              ) : (
+                job.repo.fullName
+              )}
             </h2>
             {job.repo.description && <p className="max-w-2xl text-paper-dim">{job.repo.description}</p>}
             <ul className="flex flex-wrap gap-x-6 gap-y-1.5 pt-1">
@@ -480,6 +519,8 @@ export function Generator() {
             </div>
           )}
 
+          <ReportBar job={job} docs={docs} active={activeTab} fileOf={(t) => TYPE_META[t].file} />
+
           <section className="panel reveal mt-10" style={stagger(2)}>
             <div className="flex flex-wrap items-stretch justify-between border-b border-rule">
               <div role="tablist" aria-label="Generated documents" className="flex flex-wrap">
@@ -503,17 +544,6 @@ export function Generator() {
                 <button onClick={copy} className="btn btn-ghost">
                   {copied ? "Copied" : "Copy"}
                 </button>
-                <button onClick={() => downloadText(TYPE_META[activeTab].file, current.markdown)} className="btn btn-ghost">
-                  Download
-                </button>
-                {docs.length > 1 && (
-                  <button
-                    onClick={() => downloadText(`${job.repo.fullName.replace("/", "-")}-docs.md`, docs.map((t) => job.documents[t]!.markdown).join("\n\n---\n\n"))}
-                    className="btn btn-ghost"
-                  >
-                    Download all
-                  </button>
-                )}
               </div>
             </div>
             <div className="max-h-[72vh] overflow-auto bg-carbon px-5 py-8 sm:px-10 sm:py-10">
@@ -585,7 +615,7 @@ export function Generator() {
                   <span className="min-w-0 truncate text-[0.95rem] text-paper transition-colors group-hover:text-highlighter">{h.repo.fullName}</span>
                   <span className="label hidden truncate sm:block">{h.types.join(", ")}</span>
                   <span className="hidden font-mono text-xs tabular-nums text-graphite sm:block">
-                    {h.health?.after != null ? `${h.health.before ?? 0} â†’ ${h.health.after}` : ""}
+                    {h.health?.after != null ? `${h.health.before ?? 0} → ${h.health.after}` : ""}
                   </span>
                   <span className="label flex items-center gap-2">
                     <span className="dot" style={{ background: h.status === "completed" ? "var(--added)" : h.status === "failed" ? "var(--removed)" : "var(--highlighter)" }} />

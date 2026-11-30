@@ -1,6 +1,10 @@
 export const DOC_TYPES = ["readme", "architecture", "api", "contributing", "changelog"] as const;
 export type DocType = (typeof DOC_TYPES)[number];
 
+/** File formats a finished document set can be exported to as a report. */
+export const REPORT_FORMATS = ["pdf", "docx"] as const;
+export type ReportFormat = (typeof REPORT_FORMATS)[number];
+
 export const STYLES = ["concise", "standard", "detailed", "beginner"] as const;
 export type Style = (typeof STYLES)[number];
 
@@ -78,9 +82,11 @@ export interface DocJob {
   id: string;
   keyId: string;
   status: JobStatus;
-  source: "api" | "sync";
+  /** `upload` = a project ZIP; the others come from GitHub. */
+  source: "api" | "sync" | "upload";
   repo: {
-    url: string;
+    /** null for ZIP uploads. */
+    url: string | null;
     fullName: string;
     branch: string | null;
     treeSha: string | null;

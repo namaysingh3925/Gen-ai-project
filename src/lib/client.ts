@@ -8,12 +8,12 @@ const KEY_STORE = "minread.apiKey";
 const OLD_KEY_STORE = "reposcribe.apiKey"; // name before the site was renamed
 
 /** Job as returned by the API (owner id and origin are stripped, links are added). */
-export type JobView = Omit<DocJob, "keyId" | "origin"> & { links: { self: string; markdown: string } };
+export type JobView = Omit<DocJob, "keyId" | "origin"> & { links: { self: string; markdown: string; pdf: string; docx: string } };
 
 export interface JobSummary {
   id: string;
   status: DocJob["status"];
-  repo: { fullName: string; url: string; branch: string | null };
+  repo: { fullName: string; url: string | null; branch: string | null };
   types: string[];
   cached: boolean;
   health: { before: number | null; after: number | null } | null;
@@ -96,11 +96,12 @@ export async function ensureKey(): Promise<string> {
 
 interface Options extends Omit<RequestInit, "body"> {
   json?: unknown;
+  form?: FormData;
   githubToken?: string;
   retried?: boolean;
 }
 
-export async function api<T = unknown>(path: string, opts: Options = {}): Promise<T> {
+async function send(path: string, opts: Options): Promise<Response> {
   const key = await ensureKey();
   const headers = new Headers(opts.headers);
   headers.set("Authorization", `Bearer ${key}`);
@@ -110,15 +111,20 @@ export async function api<T = unknown>(path: string, opts: Options = {}): Promis
   const res = await fetch(path, {
     ...opts,
     headers,
-    body: opts.json !== undefined ? JSON.stringify(opts.json) : undefined,
+    body: opts.form ?? (opts.json !== undefined ? JSON.stringify(opts.json) : undefined),
   });
 
   // The stored key was revoked/rotated elsewhere: mint a fresh one once and retry.
   if (res.status === 401 && !opts.retried) {
     memoryKey = null;
     setStoredKey(null);
-    return api<T>(path, { ...opts, retried: true });
+    return send(path, { ...opts, retried: true });
   }
+  return res;
+}
+
+export async function api<T = unknown>(path: string, opts: Options = {}): Promise<T> {
+  const res = await send(path, opts);
   const data = await parse(res);
   if (!res.ok) throw toError(res, data as never);
   return data as T;
@@ -131,8 +137,18 @@ export function describeError(e: unknown): string {
   return "Network error - check your connection and try again.";
 }
 
-export function downloadText(filename: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+/** Call an endpoint that answers with a file, and save it under the name the server gave it. */
+export async function downloadFile(path: string, opts: Options, fallbackName: string) {
+  const res = await send(path, opts);
+  if (!res.ok) throw toError(res, await parse(res));
+  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
+  saveBlob(name, await res.blob());
+}
+
+export const downloadText = (filename: string, text: string) => saveBlob(filename, new Blob([text], { type: "text/markdown;charset=utf-8" }));
+
+function saveBlob(filename: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;

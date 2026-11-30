@@ -1,8 +1,8 @@
 # MinRead
 
-GitHub repository documentation generator powered by the Google Gemini API.
+Documentation generator for GitHub repositories and project ZIPs, powered by the Google Gemini API.
 
-MinRead analyzes GitHub repositories and automatically generates comprehensive documentation sets including README.md, ARCHITECTURE.md with Mermaid diagrams, API.md, CONTRIBUTING.md, and CHANGELOG.md. It provides deterministic codebase analysis, automated README health scoring before and after generation, content-addressed caching, an OpenAPI-compliant REST API with API key authentication, incoming GitHub push auto-sync webhooks, and signed outbound webhooks.
+MinRead analyzes GitHub repositories and uploaded project ZIPs and automatically generates comprehensive documentation sets including README.md, ARCHITECTURE.md with Mermaid diagrams, API.md, CONTRIBUTING.md, and CHANGELOG.md. Results can be downloaded as a PDF report, an editable Word document, or Markdown. It provides deterministic codebase analysis, automated README health scoring before and after generation, content-addressed caching, an OpenAPI-compliant REST API with API key authentication, incoming GitHub push auto-sync webhooks, and signed outbound webhooks.
 
 ---
 
@@ -23,6 +23,8 @@ MinRead analyzes GitHub repositories and automatically generates comprehensive d
   - 8. Document Refinement
   - 9. Incoming GitHub Auto-Sync Webhook
   - 10. Outbound Event Webhook Delivery
+  - 11. ZIP Project Upload
+  - 12. PDF and Word Reports
 - API Reference
 - Environment Variables
 - Local Setup and Installation
@@ -34,10 +36,12 @@ MinRead analyzes GitHub repositories and automatically generates comprehensive d
 
 ## Overview
 
-MinRead inspects public or private GitHub repositories, extracts dependency structures, entry points, routes, and source files, and produces documentation adhering to configurable styles and languages. 
+MinRead inspects public or private GitHub repositories and projects uploaded as a ZIP, extracts dependency structures, entry points, routes, and source files, and produces documentation adhering to configurable styles and languages. 
 
 Key capabilities:
 - Five document types: README, Architecture, API Reference, Contributing Guidelines, Changelog.
+- Two sources: a GitHub repository URL, or a project ZIP uploaded from the computer.
+- Report downloads as PDF, Word (.docx), and Markdown, for all documents together or one at a time.
 - Four style presets: concise, standard, detailed, beginner-friendly.
 - Multi-language output support across global languages.
 - Deterministic static analysis with zero LLM consumption for tech stack, scripts, and environment variable discovery.
@@ -56,10 +60,10 @@ GenAI Applications (BTIN337) CIA-P individual project.
 
 | # | Requirement | Implementation |
 |---|---|---|
-| 1 | Functional application | Web UI at `/` (generate, preview, refine by instruction, export) and developer portal at `/developers` |
+| 1 | Functional application | Web UI at `/` (GitHub URL or ZIP upload, generate, preview, refine by instruction, download as PDF, Word or Markdown) and developer portal at `/developers` |
 | 2 | Deployment on Vercel | Standard Next.js project with no custom server; see Deploy to Vercel below |
 | 3 | Direct Gemini integration | `src/lib/gemini.ts` calls `generateContent` over REST with `fetch`, no wrapper libraries |
-| 4 | API export methods | `POST /api/v1/generate`, `POST /api/v1/analyze`, `GET /api/v1/docs`, `GET /api/v1/docs/{id}?format=json\|markdown` |
+| 4 | API export methods | `POST /api/v1/generate`, `POST /api/v1/generate/upload` (ZIP), `POST /api/v1/analyze`, `GET /api/v1/docs`, `GET /api/v1/docs/{id}?format=json\|markdown\|pdf\|docx`, `POST /api/v1/docs/{id}/export` |
 | 5 | Webhooks | Outbound signed webhooks (`/api/v1/webhooks`) and an incoming GitHub push receiver (`/api/v1/hooks/github/{token}`); JSON in and out with proper status codes |
 | 6 | API key authentication | `src/lib/auth.ts`: structured `rsk_<id>_<secret>` keys, hashed at rest, scopes, per-key rate limits, rotate and revoke |
 | 7 | API documentation | OpenAPI 3.1 spec at `/api/v1/openapi.json`, interactive Swagger UI at `/docs` |
@@ -75,6 +79,8 @@ The application is built as a unified full-stack system deployed on serverless a
 - LLM Provider: Google Gemini REST API (v1beta `generateContent` via direct fetch, supporting gemini-3.5-flash-lite, gemini-flash-latest, and automatic fallback chains).
 - Styling: Tailwind CSS v4 with Typography plugin.
 - Markdown and Visualizations: React-Markdown, Remark-GFM, and Mermaid.js with strict security isolation.
+- Reports: pdfkit (PDF) and docx (Word), both fed from one Markdown parser (mdast) so the two files always have the same content. Noto Sans and DejaVu fonts in `assets/fonts`.
+- ZIP handling: fflate in the browser, Node zlib on the server.
 - Validation: Zod schemas for all API payloads and environment variables.
 - Persistence: Key-Value store supporting Upstash Redis / Vercel KV for cloud deployment, with transparent local filesystem fallback for development.
 - Testing: Vitest for unit and integration testing.
@@ -149,7 +155,7 @@ The complete execution lifecycle for documentation generation proceeds through t
 ### 1. User Interface and API Ingestion
 
 The application exposes two entry surfaces:
-- Web Dashboard (`/`): Allows users to submit repository URLs, toggle document options, view real-time progress indicators, preview rendered Markdown with syntax highlighting and interactive Mermaid diagrams, download files, and refine documents with natural-language instructions.
+- Web Dashboard (`/`): Allows users to submit repository URLs or upload a project ZIP, toggle document options, view real-time progress indicators, preview rendered Markdown with syntax highlighting and interactive Mermaid diagrams, download PDF, Word and Markdown reports, and refine documents with natural-language instructions.
 - REST API (`/api/v1/*`): Provides programmatic access for synchronous or asynchronous generation, repository analysis, document retrieval, refinement, and key management.
 
 For asynchronous generation requests (`"async": true`), the server returns HTTP 202 Accepted with a `Location: /api/v1/docs/{id}` header. Clients poll this endpoint until the job status changes from `running` to `completed`.
@@ -257,6 +263,37 @@ Subscribers can receive real-time webhook notifications for project events:
 - Delivery attempts retry on 5xx errors and network timeouts up to 3 times with exponential backoff (0s, 1s, 4s).
 - Webhooks with 10 consecutive delivery failures are automatically disabled.
 
+### 11. ZIP Project Upload
+
+Projects that are not on GitHub can be uploaded as a ZIP (`POST /api/v1/generate/upload`, multipart/form-data):
+- In the browser (`src/lib/zip-client.ts`), the ZIP is opened locally and packed again with source and documentation files only, so a project of up to 400 MB with `node_modules` fits the 4 MB upload limit (Vercel refuses bodies over 4.5 MB). Files that may hold secrets (`.env`, keys, credentials) never leave the computer.
+- On the server (`src/lib/zip.ts`), the same rules are applied again, because API clients can send any archive:
+  - The archive is read in memory, nothing is written to disk, and nothing but the generated documents is stored.
+  - Every file is inflated with a hard 200 KB output limit, so a zip bomb stops there. Only the files chosen for the prompt are inflated.
+  - Path traversal, absolute paths, symlinks, password-protected and damaged archives are refused or skipped.
+  - API keys, private keys, tokens and passwords found in source code are replaced by `[REDACTED]` before anything is sent to Gemini.
+- File ranking, static analysis, scoring and generation are shared with GitHub repositories. Languages, license and description are detected from the files. Uploads are never cached. A changelog is not offered, since a ZIP has no commit history.
+
+```bash
+curl -X POST https://<your-app>.vercel.app/api/v1/generate/upload \
+  -H "Authorization: Bearer $MINREAD_API_KEY" \
+  -F "file=@project.zip" -F "types=readme,architecture"
+```
+
+### 12. PDF and Word Reports
+
+A finished document set can be exported as a report with a cover page, contents, page numbers and one chapter per document (`src/lib/report/`):
+- `GET /api/v1/docs/{id}?format=pdf` or `format=docx`, optionally with `type=readme` for a single document.
+- `POST /api/v1/docs/{id}/export` also accepts diagrams drawn by the browser, which is what the web app uses.
+- PDF: bookmarks, clickable contents, tables and code that continue across pages, and text that can be searched and copied. Fonts are embedded for Latin, Greek and Cyrillic scripts, Hindi, Kannada and Japanese. For other scripts the API answers 422 `pdf_script_unsupported` and suggests Word.
+- Word: real heading styles, lists, tables and links, so the document can be edited and restyled. Works for every script, including right-to-left ones.
+- Remote images are never fetched, only `http`, `https` and `mailto` links are kept, and diagram pictures must be JPEG files, which are embedded without being decoded.
+
+```bash
+curl -H "Authorization: Bearer $MINREAD_API_KEY" \
+  "https://<your-app>.vercel.app/api/v1/docs/<id>?format=pdf&download=1" -o report.pdf
+```
+
 ---
 
 ## API Reference
@@ -271,8 +308,10 @@ All API responses use JSON envelopes. Errors return structured objects containin
 | POST | `/api/v1/keys/me/rotate` | Any | Rotate key secret while preserving ID and settings |
 | POST | `/api/v1/analyze` | `generate` | Deterministic static codebase analysis without LLM cost |
 | POST | `/api/v1/generate` | `generate` | Generate documentation set (sync 201 or async 202) |
+| POST | `/api/v1/generate/upload` | `generate` | Generate documentation for a project ZIP (multipart, sync 201 or async 202) |
 | GET | `/api/v1/docs` | `read` or `generate` | List generated documentation sets for authenticated key |
-| GET | `/api/v1/docs/{id}` | `read` or `generate` | Fetch documentation set as JSON or raw Markdown |
+| GET | `/api/v1/docs/{id}` | `read` or `generate` | Fetch documentation set as JSON, raw Markdown, PDF or Word |
+| POST | `/api/v1/docs/{id}/export` | `read` | Export a PDF or Word report with diagrams drawn |
 | DELETE | `/api/v1/docs/{id}` | `generate` | Delete documentation set |
 | POST | `/api/v1/docs/{id}/refine` | `generate` | Refine specific document via natural-language prompt |
 | GET | `/api/v1/sync` | `webhooks` | List auto-sync subscriptions |
@@ -399,6 +438,7 @@ npm run build
 - Prompt-Injection Hygiene: Untrusted repository content is fenced inside structural delimiters. System prompts strictly forbid models from executing instructions discovered within source repositories.
 - Server-Side Request Forgery Prevention: Outbound webhook endpoints resolve domain names and reject loopback, private RFC-1918, link-local, and cloud metadata IP addresses. Webhook requests never follow HTTP redirects.
 - In-Memory Token Handling: Private repository tokens provided by callers are used exclusively for on-the-fly GitHub requests and are never written to disk or logged.
+- Upload Safety: ZIP archives are handled in memory with hard limits on size, entries and inflated output. Secret files are skipped and credentials in source code are redacted before reaching Gemini.
 - HTML Sanitization: Markdown rendering strips raw HTML tags. Mermaid diagrams execute under strict security isolation mode to prevent script injection.
 - Secret Exposure Safeguards: The Gemini API key is provided strictly in HTTP request headers, never exposed in URLs or echoed in client-facing error payloads.
 - Multi-Tenant Isolation: Documentation jobs, webhooks, and sync subscriptions are isolated by API key ID. Requests referencing resources owned by another key return HTTP 404 to prevent resource enumeration.

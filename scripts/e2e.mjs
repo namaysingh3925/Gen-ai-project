@@ -12,6 +12,7 @@
  */
 import { createHmac, randomUUID } from "node:crypto";
 import http from "node:http";
+import { zipSync } from "fflate";
 
 const BASE = (process.env.BASE ?? "http://127.0.0.1:3100").replace(/\/$/, "");
 const REPO = process.env.REPO ?? "https://github.com/octocat/Hello-World";
@@ -157,8 +158,16 @@ try {
   ok(r.status === 200 && (r.headers.get("content-type") ?? "").startsWith("text/markdown") && /attachment; filename="README.md"/.test(r.headers.get("content-disposition") ?? ""), "export single doc as Markdown attachment");
   r = await call("GET", `/api/v1/docs/${docId}?format=markdown`, { key });
   ok(r.status === 200 && r.text.includes("---"), "export combined Markdown");
-  r = await call("GET", `/api/v1/docs/${docId}?format=pdf`, { key });
+  r = await call("GET", `/api/v1/docs/${docId}?format=rtf`, { key });
   ok(r.status === 400 && r.json?.error?.code === "invalid_format", "unknown export format -> 400");
+  r = await call("GET", `/api/v1/docs/${docId}?format=pdf&download=1`, { key });
+  ok(r.status === 200 && r.headers.get("content-type") === "application/pdf" && r.text.startsWith("%PDF-") && /attachment; filename="[\w.-]+\.pdf"/.test(r.headers.get("content-disposition") ?? ""), "export PDF report", `${r.headers.get("content-length")} bytes`);
+  r = await call("GET", `/api/v1/docs/${docId}?format=docx&type=readme`, { key });
+  ok(r.status === 200 && /wordprocessingml/.test(r.headers.get("content-type") ?? "") && r.text.startsWith("PK") && /README\.docx/.test(r.headers.get("content-disposition") ?? ""), "export one document as Word");
+  r = await call("POST", `/api/v1/docs/${docId}/export`, { key, body: { format: "pdf", diagrams: [{ source: "x", jpeg: "bm90IGEganBlZw==" }] } });
+  ok(r.status === 422 && r.json?.error?.code === "invalid_diagram", "a diagram that is not a JPEG -> 422");
+  r = await call("POST", `/api/v1/docs/${docId}/export`, { key: otherKey, body: { format: "pdf" } });
+  ok(r.status === 404, "another API key cannot export it -> 404");
   r = await call("GET", "/api/v1/docs", { key });
   ok(r.status === 200 && r.json?.data?.some((d) => d.id === docId), "GET /docs lists the document");
   r = await call("GET", `/api/v1/docs/${docId}`, { key: otherKey });
@@ -169,6 +178,39 @@ try {
   // ---------- refine ----------
   r = await call("POST", `/api/v1/docs/${docId}/refine`, { key, body: { type: "readme", instruction: "Add a troubleshooting section" } });
   ok(r.status === 200 && r.json?.documents?.readme?.revisions === 1, "POST /docs/{id}/refine -> 200, revisions=1");
+
+  // ---------- ZIP upload ----------
+  const bytes = (s) => new TextEncoder().encode(s);
+  const projectZip = zipSync({
+    "shop/package.json": bytes('{"name":"shop","description":"A tiny shop","scripts":{"start":"node index.js"},"dependencies":{"express":"4"}}'),
+    "shop/index.js": bytes('import express from "express";\nexpress().listen(process.env.PORT_NUMBER);\n'),
+    "shop/.env": bytes("STRIPE_KEY=do-not-read-me\n"),
+    "shop/node_modules/express/index.js": bytes("module.exports = 1;\n"),
+  });
+  const upload = (k, file, fields = {}) => {
+    const form = new FormData();
+    if (file) form.set("file", new Blob([file]), "shop.zip");
+    for (const [n, v] of Object.entries(fields)) form.set(n, v);
+    return call("POST", "/api/v1/generate/upload", { key: k, rawBody: form });
+  };
+  r = await upload(undefined, projectZip);
+  ok(r.status === 401, "ZIP upload without a key -> 401");
+  r = await upload(readKey, projectZip);
+  ok(r.status === 403, "read-only key cannot upload -> 403");
+  r = await upload(key, bytes("this is not a zip archive at all"));
+  ok(r.status === 422 && r.json?.error?.code === "invalid_zip", "not a ZIP -> 422 invalid_zip");
+  r = await upload(key, null);
+  ok(r.status === 422 && r.json?.error?.code === "missing_file", "no file -> 422 missing_file");
+  r = await upload(key, projectZip, { types: "changelog" });
+  ok(r.status === 422 && r.json?.error?.code === "validation_error", "changelog alone from a ZIP -> 422");
+  r = await call("POST", "/api/v1/generate/upload", { key, body: {} });
+  ok(r.status === 415, "upload that is not multipart -> 415");
+  r = await upload(key, projectZip, { types: "readme,architecture" });
+  ok(r.status === 201 && r.json?.source === "upload" && r.json?.repo?.fullName === "shop" && r.json.repo.url === null && r.json.documents?.readme, "POST /generate/upload -> 201 with documents", `${r.json?.usage?.durationMs}ms`);
+  ok(!/node_modules|\.env"/.test(JSON.stringify(r.json?.analysis?.analyzedFiles ?? "missing")) && !JSON.stringify(r.json).includes("do-not-read-me"), "dependencies and .env were not read");
+  ok(r.json?.analysis?.stack?.includes("Express") && r.json.analysis.envVars?.includes("PORT_NUMBER"), "uploaded code is analysed");
+  r = await call("GET", `/api/v1/docs/${r.json?.id}?format=pdf`, { key });
+  ok(r.status === 200 && r.text.startsWith("%PDF-"), "uploaded project exports as PDF");
 
   // ---------- async + polling ----------
   r = await call("POST", "/api/v1/generate", { key, body: { repoUrl: REPO, types: ["contributing"], style: "beginner", async: true } });

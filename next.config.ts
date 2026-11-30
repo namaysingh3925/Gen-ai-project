@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Pin the project root (a stray lockfile in a parent folder otherwise confuses root detection).
   turbopack: { root: process.cwd() },
+  // pdfkit reads its own data files at run time, so it must stay a normal Node package.
+  serverExternalPackages: ["pdfkit"],
+  // Fonts are opened by name at run time; tell the deployment to ship them with the export routes.
+  outputFileTracingIncludes: { "/api/v1/docs/**": ["./assets/fonts/*.woff", "./assets/fonts/*.ttf"] },
   async headers() {
     return [
       {

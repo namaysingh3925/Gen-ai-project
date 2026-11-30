@@ -26,7 +26,7 @@ const CORS: Record<string, string> = {
   "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS",
   "Access-Control-Allow-Headers": "Authorization, Content-Type, X-API-Key, X-GitHub-Token",
   "Access-Control-Expose-Headers":
-    "X-Request-Id, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After, Location",
+    "X-Request-Id, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After, Location, Content-Disposition",
   "Access-Control-Max-Age": "86400",
 };
 
@@ -100,9 +100,9 @@ export function route<P = Record<string, string>>(handler: (c: Ctx<P>) => Promis
 const MAX_BODY_BYTES = 1_000_000;
 
 /** Parse + validate a JSON body. 400 for malformed JSON, 413 if too large, 422 for schema errors. */
-export async function readJson<S extends z.ZodType>(req: Request, schema: S): Promise<z.output<S>> {
+export async function readJson<S extends z.ZodType>(req: Request, schema: S, maxBytes = MAX_BODY_BYTES): Promise<z.output<S>> {
   const text = await req.text();
-  if (text.length > MAX_BODY_BYTES) throw new ApiError(413, "payload_too_large", "Request body exceeds 1 MB.");
+  if (text.length > maxBytes) throw new ApiError(413, "payload_too_large", `Request body exceeds ${maxBytes / 1_000_000} MB.`);
   let data: unknown = {};
   if (text.trim()) {
     try {
@@ -111,6 +111,11 @@ export async function readJson<S extends z.ZodType>(req: Request, schema: S): Pr
       throw new ApiError(400, "invalid_json", "Request body must be valid JSON.");
     }
   }
+  return validate(schema, data);
+}
+
+/** 422 with one entry per invalid field. */
+export function validate<S extends z.ZodType>(schema: S, data: unknown): z.output<S> {
   const parsed = schema.safeParse(data);
   if (!parsed.success) {
     throw new ApiError(
@@ -121,6 +126,32 @@ export async function readJson<S extends z.ZodType>(req: Request, schema: S): Pr
     );
   }
   return parsed.data;
+}
+
+/**
+ * Parse a multipart/form-data body of at most `maxBytes`. The limit is enforced while reading, because a
+ * client can leave Content-Length out or lie about it. 415 wrong type, 413 too large, 400 malformed.
+ */
+export async function readForm(req: Request, maxBytes: number): Promise<FormData> {
+  const type = req.headers.get("content-type") ?? "";
+  if (!/^multipart\/form-data\b/i.test(type)) throw new ApiError(415, "unsupported_media_type", "Send the request as multipart/form-data.");
+  const tooLarge = () => new ApiError(413, "payload_too_large", `The upload exceeds ${maxBytes / 1_000_000} MB.`);
+  if (Number(req.headers.get("content-length")) > maxBytes) throw tooLarge();
+
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  if (req.body) {
+    for await (const chunk of req.body as unknown as AsyncIterable<Uint8Array<ArrayBuffer>>) {
+      size += chunk.byteLength;
+      if (size > maxBytes) throw tooLarge();
+      chunks.push(chunk);
+    }
+  }
+  try {
+    return await new Response(new Blob(chunks), { headers: { "Content-Type": type } }).formData();
+  } catch {
+    throw new ApiError(400, "invalid_form", "The multipart form could not be read.");
+  }
 }
 
 export const noContent = (headers?: Record<string, string>) => new NextResponse(null, { status: 204, headers });

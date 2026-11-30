@@ -219,9 +219,14 @@ curl -X POST ${origin}/api/v1/generate \\
   -H "Content-Type: application/json" \\
   -d '{"repoUrl":"https://github.com/octocat/Hello-World","types":["readme"]}'
 
-# 2. export the result as Markdown
+# or upload a project ZIP (max 4 MB)
+curl -X POST ${origin}/api/v1/generate/upload \\
+  -H "Authorization: Bearer ${keyForDocs}" \\
+  -F "file=@project.zip" -F "types=readme,architecture"
+
+# 2. export the result: format=pdf, docx, markdown or json
 curl -H "Authorization: Bearer ${keyForDocs}" \\
-  "${origin}/api/v1/docs/<id>?format=markdown&type=readme&download=1" -o README.md`}
+  "${origin}/api/v1/docs/<id>?format=pdf&download=1" -o report.pdf`}
         />
       </div>
     </Section>

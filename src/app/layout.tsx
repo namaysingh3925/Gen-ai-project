@@ -12,7 +12,7 @@ const martian = Martian_Mono({ subsets: ["latin"], axes: ["wdth"], variable: "--
 export const metadata: Metadata = {
   title: "MinRead - GitHub Repository Documentation Generator",
   description:
-    "Turn any GitHub repository into a polished README, architecture guide, API reference and changelog with Gemini. Includes a documented REST API, API keys and signed webhooks.",
+    "Turn a GitHub repository or a project ZIP into a README, architecture guide, API reference and changelog with Gemini, and download the report as PDF or Word. Includes a documented REST API, API keys and signed webhooks.",
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#09090b", colorScheme: "dark" };

@@ -13,9 +13,10 @@ import { scoreReadme } from "./health";
 import { ApiError } from "./http";
 import { buildContext, buildPrompt, buildRefinePrompt, DOC_LABELS, PROMPT_VERSION, SYSTEM_PROMPT } from "./prompts";
 import { consumeGeneration } from "./ratelimit";
-import { buildTreeSummary, loadFiles, selectFiles } from "./selector";
+import { buildTreeSummary, collectFiles, loadFiles, selectFiles } from "./selector";
 import { kv } from "./store";
 import { DOC_TYPES, STYLES, type DocJob, type DocType, type GenerateOptions } from "./types";
+import type { UploadedProject } from "./zip";
 
 const JOB_TTL = 30 * 86400;
 const CACHE_TTL = 7 * 86400;
@@ -54,6 +55,16 @@ export const generateInputSchema = z.object({
   async: z.boolean().default(false),
 });
 export type GenerateInput = z.output<typeof generateInputSchema>;
+
+/** Options of a ZIP upload: the same, minus everything that only exists on GitHub. */
+export const uploadInputSchema = generateInputSchema
+  .omit({ repoUrl: true, branch: true, includeBadges: true })
+  .extend({ name: z.string().trim().max(120).optional() })
+  .refine((v) => v.types.some((t) => t !== "changelog"), {
+    path: ["types"],
+    message: "A changelog needs commit history, which a ZIP does not contain. Choose at least one other document.",
+  });
+export type UploadInput = z.output<typeof uploadInputSchema>;
 
 /* ------------------------------------ helpers ------------------------------------ */
 
@@ -118,8 +129,19 @@ interface CachedSet {
 
 export async function createJob(input: GenerateInput, keyId: string, origin: string, source: DocJob["source"] = "api"): Promise<DocJob> {
   const ref = parseRepoUrl(input.repoUrl);
-  const types = [...new Set(input.types)];
   const branch = input.branch ?? ref.branch;
+  const repo = { url: `https://github.com/${ref.owner}/${ref.name}`, fullName: `${ref.owner}/${ref.name}`, branch: branch ?? null };
+  return saveNewJob(repo, { types: input.types, style: input.style, language: input.language, branch, includeBadges: input.includeBadges }, keyId, origin, source);
+}
+
+/** A job for an uploaded project. Its files are never stored: pass the project to `runJob` in the same request. */
+export async function createUploadJob(input: UploadInput, project: UploadedProject, keyId: string, origin: string): Promise<DocJob> {
+  const repo = { url: null, fullName: project.snap.meta.name, branch: null };
+  return saveNewJob(repo, { types: input.types, style: input.style, language: input.language, includeBadges: false }, keyId, origin, "upload");
+}
+
+async function saveNewJob(repo: Pick<DocJob["repo"], "url" | "fullName" | "branch">, options: GenerateOptions, keyId: string, origin: string, source: DocJob["source"]): Promise<DocJob> {
+  const types = [...new Set(options.types)];
   const stamp = now();
   const job: DocJob = {
     object: "document_set",
@@ -128,16 +150,14 @@ export async function createJob(input: GenerateInput, keyId: string, origin: str
     status: "queued",
     source,
     repo: {
-      url: `https://github.com/${ref.owner}/${ref.name}`,
-      fullName: `${ref.owner}/${ref.name}`,
-      branch: branch ?? null,
+      ...repo,
       treeSha: null,
       description: null,
       stars: null,
       language: null,
       license: null,
     },
-    options: { types, style: input.style, language: input.language, branch, includeBadges: input.includeBadges },
+    options: { ...options, types },
     origin,
     progress: { step: "Queued", completed: 0, total: 3 + types.length },
     documents: {},
@@ -156,11 +176,17 @@ export async function createJob(input: GenerateInput, keyId: string, origin: str
   return job;
 }
 
+async function fetchSnapshot(job: DocJob, userToken?: string): Promise<RepoSnapshot> {
+  const ref = parseRepoUrl(job.repo.url ?? "");
+  if (job.options.branch) ref.branch = job.options.branch;
+  return fetchRepoSnapshot(ref, userToken);
+}
+
 /**
  * Execute a queued job to completion. Never throws: failures are recorded on the job.
- * `userToken` (private repos) lives only in memory for the duration of this call.
+ * `userToken` (private repos) and `upload` (ZIP projects) live only in memory for the duration of this call.
  */
-export async function runJob(job: DocJob, userToken?: string): Promise<DocJob> {
+export async function runJob(job: DocJob, userToken?: string, upload?: UploadedProject): Promise<DocJob> {
   const started = Date.now();
   const deadline = started + TIME_BUDGET_MS;
   const total = job.progress.total;
@@ -171,25 +197,24 @@ export async function runJob(job: DocJob, userToken?: string): Promise<DocJob> {
 
   try {
     job.status = "running";
-    await step("Fetching repository metadata", 0);
+    await step(upload ? "Opening the uploaded project" : "Fetching repository metadata", 0);
 
-    const ref = parseRepoUrl(job.repo.url);
-    if (job.options.branch) ref.branch = job.options.branch;
-    const snap = await fetchRepoSnapshot(ref, userToken);
+    const snap = upload?.snap ?? (await fetchSnapshot(job, userToken));
 
     job.repo = {
       ...job.repo,
-      url: snap.meta.url,
+      url: snap.meta.url || null,
       fullName: snap.meta.fullName,
-      branch: snap.branch,
+      branch: snap.branch || null,
       treeSha: snap.treeSha,
       description: snap.meta.description,
-      stars: snap.meta.stars,
+      stars: upload ? null : snap.meta.stars,
       language: snap.meta.language,
       license: snap.meta.license,
     };
 
     // Cache: same repo content + same options => reuse (public repos only, saves Gemini quota).
+    // Uploaded projects count as private.
     const cacheable = !snap.meta.isPrivate && !userToken;
     const cacheKey = `cache:${sha256(
       [snap.meta.fullName.toLowerCase(), snap.branch, snap.treeSha, [...job.options.types].sort().join(","), job.options.style, job.options.language.toLowerCase(), job.options.includeBadges, PROMPT_VERSION].join("|"),
@@ -207,9 +232,10 @@ export async function runJob(job: DocJob, userToken?: string): Promise<DocJob> {
     }
 
     await step("Reading key files", 1);
-    const files = await loadFiles(snap, selectFiles(snap.tree), userToken, 80_000);
+    const wanted = selectFiles(snap.tree);
+    const files = upload ? await collectFiles(wanted, upload.read, 80_000) : await loadFiles(snap, wanted, userToken, 80_000);
     if (files.length === 0) {
-      throw new ApiError(422, "nothing_to_document", "No readable source or documentation files were found in this repository.");
+      throw new ApiError(422, "nothing_to_document", `No readable source or documentation files were found in this ${upload ? "ZIP" : "repository"}.`);
     }
 
     await step("Analyzing project", 2);
@@ -220,8 +246,10 @@ export async function runJob(job: DocJob, userToken?: string): Promise<DocJob> {
 
     let commits: CommitInfo[] | undefined;
     if (job.options.types.includes("changelog")) {
-      commits = await fetchCommits(snap, userToken).catch(() => undefined);
-      if (!commits?.length) job.warnings.push("changelog: could not read commit history, skipping it.");
+      commits = upload ? undefined : await fetchCommits(snap, userToken).catch(() => undefined);
+      if (!commits?.length) {
+        job.warnings.push(upload ? "changelog: a ZIP has no commit history to build it from, skipping it." : "changelog: could not read commit history, skipping it.");
+      }
     }
 
     await consumeGeneration(job.keyId);
@@ -317,7 +345,12 @@ export function serializeJob(job: DocJob) {
   const { keyId: _keyId, origin, ...rest } = job;
   return {
     ...rest,
-    links: { self: `${origin}/api/v1/docs/${job.id}`, markdown: `${origin}/api/v1/docs/${job.id}?format=markdown` },
+    links: {
+      self: `${origin}/api/v1/docs/${job.id}`,
+      markdown: `${origin}/api/v1/docs/${job.id}?format=markdown`,
+      pdf: `${origin}/api/v1/docs/${job.id}?format=pdf`,
+      docx: `${origin}/api/v1/docs/${job.id}?format=docx`,
+    },
   };
 }
 
