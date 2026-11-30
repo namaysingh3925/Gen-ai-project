@@ -119,7 +119,7 @@ async function callModel(model: string, req: LlmRequest, maxAttempts = 3): Promi
         headers: { "Content-Type": "application/json", "x-goog-api-key": env.geminiKey },
         body,
         cache: "no-store",
-        signal: AbortSignal.timeout(Math.min(50_000, remaining)),
+        signal: AbortSignal.timeout(Math.floor(Math.min(50_000, remaining))), // throws unless it is a whole number
       });
     } catch {
       if (attempt < maxAttempts) {
@@ -193,7 +193,7 @@ export async function generateText(req: LlmRequest): Promise<LlmResult> {
     const isLast = i === candidates.length - 1;
     // Non-last models get half the remaining time (at most 50 s) and one retry, leaving room for fallbacks.
     const left = (req.deadline ?? Date.now() + 100_000) - Date.now();
-    const deadline = isLast ? req.deadline : Date.now() + Math.min(50_000, Math.max(8_000, left / 2));
+    const deadline = isLast ? req.deadline : Date.now() + Math.min(50_000, Math.max(8_000, Math.floor(left / 2)));
     try {
       const result = await callModel(model, { ...req, deadline }, isLast ? 3 : 2);
       if (!overloaded) workingModel = model;

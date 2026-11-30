@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateText, resetGeminiForTests } from "@/lib/gemini";
 import { readBody, startServer } from "./helpers";
 
@@ -38,6 +38,24 @@ describe("Gemini client", () => {
         contents: [{ role: "user", parts: [{ text: "USER PROMPT" }] }],
       });
     } finally {
+      await srv.close();
+    }
+  });
+
+  // Half of an odd number of milliseconds is not a whole number, and AbortSignal.timeout() throws on those.
+  it.each([20_000, 20_001, 45_000, 45_001])("uses the preferred model when %i ms are left", async (left) => {
+    const paths: string[] = [];
+    const srv = await startServer((r, res) => {
+      paths.push(r.url!);
+      res.writeHead(200).end(JSON.stringify(okBody()));
+    });
+    process.env.GEMINI_BASE_URL = srv.url;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    try {
+      expect((await generateText({ ...req, deadline: Date.now() + left })).model).toBe("primary-model");
+      expect(paths).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
       await srv.close();
     }
   });
