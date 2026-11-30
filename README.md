@@ -198,17 +198,26 @@ Static inspection executes before calling any LLM:
 
 ### 5. README Health Scoring Engine
 
-The scoring system calculates an objective score between 0 and 100 based on standard documentation components:
+The scoring system (`src/lib/health.ts`) calculates an objective score between 0 and 100 without using the LLM:
 
 | Criterion | Weight | Evaluation Method |
 |---|---|---|
-| Project Title and Overview | 20 points | Verifies top-level header and summary paragraph |
-| Installation Instructions | 15 points | Checks for setup code blocks and dependency install commands |
-| Quick Start and Usage | 15 points | Verifies execution commands, code examples, or run scripts |
-| Configuration and Environment | 15 points | Scans for environment variable tables or configuration sections |
-| Architecture and Structure | 10 points | Looks for architecture overviews, directory maps, or diagrams |
-| Contributing and Testing | 10 points | Checks for test execution instructions and contribution guidelines |
-| License and Badges | 15 points | Detects license declaration, shields.io badges, or status indicators |
+| README exists | 8 points | The file is not empty |
+| Title | 5 points | Has a top-level heading |
+| Description | 10 points | At least 120 characters of prose outside code, headings and links |
+| Installation | 15 points | Has an installation, setup or getting started heading |
+| Usage with examples | 15 points | Has a usage or example heading, and at least one code block |
+| Code blocks | 5 points | At least two fenced code blocks |
+| Features or overview | 5 points | Has a features, overview or about heading |
+| Tech stack or requirements | 5 points | Has a tech stack, requirements or prerequisites heading |
+| Configuration | 5 points | Mentions `.env`, environment variables or configuration |
+| Badges | 5 points | Contains shields.io or other badges |
+| License | 5 points | Mentions a license |
+| Contributing | 5 points | Mentions contributing |
+| Structure or API | 5 points | Has a structure, architecture, API or folder heading |
+| Sufficient detail | 7 points | At least 800 characters |
+
+The rubric is the same in every language: a translated README scores what its English twin would. English documents are read with the English section names. For other languages (`src/lib/health-terms.ts`) the translated section names are also known in Hindi, Kannada, Tamil, Telugu, Bengali, Spanish, French, German, Italian, Portuguese, Russian, Arabic, Japanese, Chinese, and Korean. In any other language, sections are recognised by their content, such as install commands or a file tree.
 
 The engine returns both the numerical score and a checklist of missing elements. Scoring is executed on the existing repository README (before) and on the newly generated README (after).
 

@@ -67,6 +67,8 @@ class Writer {
   y = PAGE.top;
   /** x positions of the bars beside open block quotes. */
   private bars: number[] = [];
+  /** A bullet or number waiting for its item's first line, so that the two can never land on different pages. */
+  private marker: (() => void) | null = null;
   toc: { title: string; level: number; page: number; dest: string }[] = [];
   private outline: { addItem(title: string): unknown } | null = null;
 
@@ -221,6 +223,7 @@ class Writer {
     if (lines.length > 1) this.ensure(height * 2);
     for (const line of lines) {
       this.ensure(height);
+      this.ink();
       this.drawLine(line, x, this.y, size, height);
       this.advance(height);
     }
@@ -235,6 +238,17 @@ class Writer {
 
   private ensure(height: number) {
     if (this.y + height > FLOOR && this.y > PAGE.top) this.newPage();
+  }
+
+  /** Call once it is certain on which page the next thing is drawn, and before drawing it. */
+  private ink() {
+    const draw = this.marker;
+    this.marker = null;
+    draw?.();
+  }
+
+  private waiting() {
+    return this.marker !== null;
   }
 
   private advance(height: number) {
@@ -270,6 +284,7 @@ class Writer {
     const lines = this.layout(inlines, width, { size, bold: true });
     // Keep the heading together with the start of what follows it.
     this.ensure(lines.length * size * 1.28 + 46);
+    this.ink();
     if (level === 2) this.mark(plain(inlines), 2);
     for (const line of lines) {
       this.drawLine(line, x, this.y, size, size * 1.28);
@@ -293,6 +308,7 @@ class Writer {
       this.ensure(pad * 2 + height * Math.min(3, lines.length - i));
       const fit = Math.max(1, Math.min(lines.length - i, Math.floor((FLOOR - this.y - pad * 2) / height)));
       const box = pad * 2 + fit * height;
+      this.ink();
       this.doc.rect(x, this.y, width, box).fill(WASH);
       this.doc.rect(x, this.y, 2, box).fill(RULE);
       this.advance(pad);
@@ -313,6 +329,7 @@ class Writer {
     const w = image.width * scale;
     const h = image.height * scale;
     this.ensure(h + 8);
+    this.ink();
     this.doc.image(image.jpeg, x + (width - w) / 2, this.y, { width: w, height: h });
     this.advance(h);
   }
@@ -322,17 +339,25 @@ class Writer {
     const indent = block.ordered ? Math.max(18, 8 + String(last).length * 6) : 16;
     block.items.forEach((item, n) => {
       const height = BODY_SIZE * LEADING;
-      this.ensure(height * 1.5);
-      if (item.checked !== null) {
-        const top = this.y + height / 2 - 4;
-        this.doc.rect(x + 2, top, 8, 8).lineWidth(0.8).stroke(GREY);
-        if (item.checked) this.doc.moveTo(x + 4, top + 4).lineTo(x + 5.6, top + 6).lineTo(x + 8.4, top + 2).lineWidth(1.1).stroke(INK);
-      } else {
-        const label = block.ordered ? `${block.start + n}.` : depth % 2 ? "–" : "•";
-        this.drawLine(this.layout([{ text: label }], 60, { color: GREY })[0], x + 2, this.y, BODY_SIZE, height);
+      const outer = this.marker; // set when this list is the first thing inside an item of another one
+      this.marker = () => {
+        outer?.();
+        if (item.checked !== null) {
+          const top = this.y + height / 2 - 4;
+          this.doc.rect(x + 2, top, 8, 8).lineWidth(0.8).stroke(GREY);
+          if (item.checked) this.doc.moveTo(x + 4, top + 4).lineTo(x + 5.6, top + 6).lineTo(x + 8.4, top + 2).lineWidth(1.1).stroke(INK);
+        } else {
+          const label = block.ordered ? `${block.start + n}.` : depth % 2 ? "–" : "•";
+          this.drawLine(this.layout([{ text: label }], 60, { color: GREY })[0], x + 2, this.y, BODY_SIZE, height);
+        }
+      };
+      this.blocks(item.blocks, x + indent, width - indent, depth + 1, 3);
+      if (this.waiting()) {
+        // The item is empty.
+        this.ensure(height);
+        this.ink();
+        this.advance(height);
       }
-      if (item.blocks.length) this.blocks(item.blocks, x + indent, width - indent, depth + 1, 3);
-      else this.advance(height);
       if (n < block.items.length - 1) this.space(2.5);
     });
   }
@@ -364,6 +389,7 @@ class Writer {
     const drawRow = (cells: Line[][], from: number, count: number, isHead: boolean) => {
       const h = count * height + pad * 1.4;
       const top = this.y;
+      this.ink();
       if (isHead) this.doc.rect(x, top, width, h).fill(WASH);
       let left = x;
       cells.forEach((lines, c) => {

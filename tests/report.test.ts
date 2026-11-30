@@ -31,9 +31,9 @@ async function finishedJob(docs: Partial<Record<keyof DocJob["documents"], strin
 const docxXml = (file: Buffer) => strFromU8(unzipSync(new Uint8Array(file))["word/document.xml"]);
 const docxLinks = (file: Buffer) => strFromU8(unzipSync(new Uint8Array(file))["word/_rels/document.xml.rels"]);
 
-/** Everything inside the PDF's compressed streams, as one string. */
-function pdfStreams(file: Buffer): string {
-  const out: string[] = [file.toString("latin1")];
+/** The PDF's compressed streams, unpacked. */
+function pdfStreamList(file: Buffer): string[] {
+  const out: string[] = [];
   for (let at = file.indexOf("stream\n"); at >= 0; at = file.indexOf("stream\n", at + 7)) {
     const end = file.indexOf("\nendstream", at);
     if (end < 0) continue;
@@ -43,8 +43,9 @@ function pdfStreams(file: Buffer): string {
       /* not a compressed stream */
     }
   }
-  return out.join("\n");
+  return out;
 }
+const pdfStreams = (file: Buffer) => [file.toString("latin1"), ...pdfStreamList(file)].join("\n");
 const pages = (file: Buffer) => (file.toString("latin1").match(/\/Type \/Page\b(?!s)/g) ?? []).length;
 
 beforeEach(() => resetStoreForTests());
@@ -139,6 +140,33 @@ describe("PDF report", () => {
     expect(pages(one)).toBeGreaterThan(10);
     expect(pages(one)).toBeLessThan(20);
   });
+
+  /** Where each piece of text starts, page by page: a page's content stream begins by flipping the y axis. */
+  const textPositions = (file: Buffer) =>
+    pdfStreamList(file)
+      .filter((s) => s.startsWith("1 0 0 -1 0 841.89 cm"))
+      .map((page) => [...page.matchAll(/1 0 0 1 ([\d.]+) ([\d.]+) Tm/g)].map((m) => [Number(m[1]), Number(m[2])] as const));
+
+  it.each([
+    ["two-line items", `- ${"words that wrap onto a second line of the page ".repeat(4)}`],
+    ["items that start with code", "- ```\n  a\n  b\n  c\n  d\n  ```"],
+    ["items that start with a table", "- | A | B |\n  |---|---|\n  | 1 | 2 |"],
+    ["items that start with a quote", `- > ${"quoted words that wrap onto a second line ".repeat(4)}`],
+    ["items that start with a list", `- - ${"nested words that wrap onto a second line ".repeat(4)}`],
+    ["numbered items", `1. ${"words that wrap onto a second line of the page ".repeat(4)}`],
+  ])("keeps the bullet on the page its text is on: %s", async (_, item) => {
+    for (let filler = 0; filler < 46; filler += 1) {
+      const file = await reportPdf(buildReport(await finishedJob({ readme: `# T\n\n${"line\n\n".repeat(filler)}${item}\n` }), "readme"));
+      expect(textPositions(file)).toHaveLength(pages(file)); // so the check below looks at every page
+      for (const [n, texts] of textPositions(file).entries()) {
+        const body = texts.filter(([, y]) => y > 60); // without the footer
+        for (const [x, y] of body.filter(([px]) => px === 60 || px === 76)) {
+          const right = body.filter(([px, py]) => px > x + 1 && Math.abs(py - y) < 14);
+          expect(right.length, `page ${n + 1}, ${filler} lines above: bullet without text`).toBeGreaterThan(0);
+        }
+      }
+    }
+  }, 60_000);
 
   it.each([
     ["a table row taller than a page", `| A | B |\n|---|---|\n| ${"word ".repeat(4000)} | x |`],

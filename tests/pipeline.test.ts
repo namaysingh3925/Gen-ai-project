@@ -135,6 +135,19 @@ describe("generation pipeline", () => {
     expect(first.cached).toBe(false);
   });
 
+  it("scores a cached README with today's rubric, not the one it was cached under", async () => {
+    const first = await run();
+    const keys = [...(kv() as unknown as { strings: Map<string, { v: string }> }).strings];
+    const [key, entry] = keys.find(([k]) => k.startsWith("cache:"))!;
+    const cached = JSON.parse(entry.v);
+    cached.health.after.score = 1;
+    await kv().set(key, cached);
+    const second = await run();
+    expect(second.cached).toBe(true);
+    expect(second.health!.after!.score).toBe(first.health!.after!.score);
+    expect(second.health!.before).toEqual(first.health!.before);
+  });
+
   it("does not reuse the cache when the options differ", async () => {
     await run();
     const before = geminiBodies.length;

@@ -222,7 +222,10 @@ export async function runJob(job: DocJob, userToken?: string, upload?: UploadedP
     if (cacheable) {
       const hit = await kv().get<CachedSet>(cacheKey);
       if (hit) {
-        Object.assign(job, { documents: hit.documents, analysis: hit.analysis, health: hit.health, cached: true });
+        // Scored again: the set may have been cached before the rubric last changed.
+        const readme = hit.documents.readme;
+        const health = hit.health && readme ? { ...hit.health, after: scoreReadme(readme.markdown) } : hit.health;
+        Object.assign(job, { documents: hit.documents, analysis: hit.analysis, health, cached: true });
         job.status = "completed";
         job.completedAt = now();
         job.usage.durationMs = Date.now() - started;
